@@ -1,6 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
-using OtherwiseLabs.CreatureGame;
+using OtherwiseLabs.CreatureGame;   // LetterShapes (tracing) and VoiceLetterListener (speaking)
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -14,7 +14,10 @@ namespace OtherwiseLabs.IsoPuzzle
     /// the view locks in and the player traces the letter right over the
     /// shapes. Clear a room, a new random one rises in its place.
     ///
-    /// Three hearts. A failed trace costs one. Clearing a room sometimes
+    /// Some rooms ask the player to SAY the letter out loud instead of
+    /// tracing it (browser speech recognition through VoiceLetterListener).
+    ///
+    /// Three hearts. A failed trace (or saying a different letter) costs one. Clearing a room sometimes
     /// drops a health potion as loot: the letter vanishes, the potion falls
     /// onto the floor, and the player taps it to pick it up. It is used on
     /// the spot (no inventory, so with full hearts it fizzles). Out of hearts
@@ -30,7 +33,7 @@ namespace OtherwiseLabs.IsoPuzzle
     /// </summary>
     public class IsoPuzzleGame : MonoBehaviour
     {
-        enum State { Starting, Exploring, LockingIn, Tracing, Cleared, Loot, Transition, GameOver }
+        enum State { Starting, Exploring, LockingIn, Tracing, Speaking, Cleared, Loot, Transition, GameOver }
 
         [Header("Run")]
         [Tooltip("Fixed seed for repeatable new runs while testing; 0 = a new run every time.")]
@@ -51,12 +54,20 @@ namespace OtherwiseLabs.IsoPuzzle
         [Tooltip("Idle seconds after the last stroke before the trace is graded (lets multi-stroke letters finish).")]
         public float evaluateDelay = 1.4f;
 
+        [Header("Say-it-out-loud rooms")]
+        [Tooltip("Share of rooms (from the second room on) where the letter is said out loud instead of traced. " +
+                 "Only used where speech recognition is available (browser builds in Chrome/Edge/Safari, Windows).")]
+        [Range(0f, 1f)] public float sayRoomChance = 0.35f;
+        public string speechLanguage = "en-US";
+
         [Header("Mistakes")]
         public bool failedTraceCostsHeart = true;
+        public bool wrongSpokenLetterCostsHeart = true;
 
         [Header("Potion loot (rolled after each cleared room)")]
-        [Range(0f, 1f)] public float potionChance = 0.22f;
-        [Range(0f, 1f)] public float potionChanceWhenHurt = 0.45f;
+        [Tooltip("Never at full hearts, and never two rooms in a row.")]
+        [Range(0f, 1f)] public float potionChanceOneHeartDown = 0.3f;
+        [Range(0f, 1f)] public float potionChanceTwoHeartsDown = 0.55f;
 
         static readonly Color InkColor = new Color(0.12f, 0.1f, 0.3f, 0.95f);
         static readonly Color GuideColor = new Color(0.45f, 0.7f, 1f, 0.9f);
@@ -67,6 +78,9 @@ namespace OtherwiseLabs.IsoPuzzle
         char _resumeLetter;            // set when continuing a saved run mid-room
         bool _paused;
         bool _roomInProgress;          // the current room is built and not yet cleared
+        bool _sayRoom;                 // this room is said out loud instead of traced
+        int _lastLootRoom = -10;
+        VoiceLetterListener _voice;
         bool _inputBeforePause;
         IsoOrbitCamera _orbit;
         IsoHud _hud;
@@ -99,6 +113,11 @@ namespace OtherwiseLabs.IsoPuzzle
             CreateLight();
             _hud = IsoHud.Create(transform);
             _hud.RetakeButton.onClick.AddListener(OnRetakePressed);
+            _hud.TraceInsteadButton.onClick.AddListener(OnTraceInsteadPressed);
+
+            _voice = gameObject.AddComponent<VoiceLetterListener>();
+            _voice.language = speechLanguage;
+            _voice.LetterHeard += OnLetterHeard;
             _hud.PauseButton.onClick.AddListener(Pause);
             _hud.ResumeButton.onClick.AddListener(Resume);
             _hud.SaveExitButton.onClick.AddListener(SaveAndExit);
@@ -130,6 +149,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _roomsCleared = 0;
             _recentLetters.Clear();
             _resumeLetter = '\0';
+            _lastLootRoom = -10;
             _runSeed = seed != 0 ? seed : new System.Random().Next(1, int.MaxValue);
             _hud.SetHearts(_hearts);
             _hud.SetScore(0);
@@ -141,6 +161,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _runSeed = saved.runSeed;
             _roomsCleared = saved.roomsCleared;
             _hearts = Mathf.Clamp(saved.hearts, 1, IsoHud.MaxHearts);
+            _lastLootRoom = saved.lastLootRoom;
             _recentLetters.Clear();
             foreach (char c in saved.recentLetters ?? "") _recentLetters.Enqueue(c);
             _resumeLetter = string.IsNullOrEmpty(saved.currentLetter) ? '\0' : saved.currentLetter[0];
@@ -160,6 +181,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 hearts = _hearts,
                 recentLetters = new string(_recentLetters.ToArray()),
                 currentLetter = roomInProgress && _room != null ? _room.Letter.ToString() : "",
+                lastLootRoom = _lastLootRoom,
             });
         }
 
@@ -271,6 +293,10 @@ namespace OtherwiseLabs.IsoPuzzle
             if (_resumeLetter != '\0') { letter = _resumeLetter; _resumeLetter = '\0'; }
             else letter = PickLetter(letterRng);
 
+            // Trace or say? Drawn from its own stream so the room is the same either way.
+            var modeRng = new System.Random(unchecked(roomSeed ^ 0x3c6ef372));
+            _sayRoom = _roomsCleared >= 1 && modeRng.NextDouble() < sayRoomChance && _voice.IsSupported;
+
             bool flat = _roomsCleared < flatRooms;
             _orbit.PitchLocked = flat;
             var recipe = new IsoRoomRecipe
@@ -313,6 +339,9 @@ namespace OtherwiseLabs.IsoPuzzle
                 case State.Tracing:
                     UpdateTracing();
                     break;
+                case State.Speaking:
+                    _hud.SetSubHint(VoiceStatusLine());
+                    break;
             }
         }
 
@@ -343,7 +372,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = false;
             _orbit.CancelPress();
             _hud.SetHint("It lines up!");
-            _orbit.EaseTo(_room.TargetYaw, _room.TargetPitch, 0.3f, () => StartCoroutine(BeginTracing()));
+            _orbit.EaseTo(_room.TargetYaw, _room.TargetPitch, 0.3f, () => StartCoroutine(_sayRoom ? BeginSpeaking() : BeginTracing()));
         }
 
         IEnumerator BeginTracing()
@@ -367,9 +396,61 @@ namespace OtherwiseLabs.IsoPuzzle
             _state = State.Tracing;
         }
 
+        // ------------------------------------------------------------------
+        // Say the letter out loud
+        // ------------------------------------------------------------------
+
+        static readonly char[] AllLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".ToCharArray();
+
+        IEnumerator BeginSpeaking()
+        {
+            yield return new WaitForSeconds(0.15f);
+            _hud.SetPlayingChrome(true, true);
+            _hud.SetHint("Say the letter out loud!");
+            _hud.SetSubHint("");
+            // Listen for every letter, so saying a different one (b for d...)
+            // is heard as that letter rather than ignored.
+            _voice.StartListening(AllLetters);
+            _state = State.Speaking;
+        }
+
+        string VoiceStatusLine()
+        {
+            string status = _voice.StatusReport ?? "";
+            if (status.StartsWith("Listening!")) return "Listening...";
+            return status;
+        }
+
+        void OnLetterHeard(char letter)
+        {
+            if (_paused || _state != State.Speaking) return;
+            letter = char.ToUpperInvariant(letter);
+            if (letter == _room.Letter)
+            {
+                _voice.StopListening();
+                _hud.SetSubHint("");
+                StartCoroutine(RoomCleared());
+                return;
+            }
+            _hud.SetHint($"That sounded like \"{letter}\". Look again and say the letter!");
+            if (wrongSpokenLetterCostsHeart) LoseHeart();
+        }
+
+        /// <summary>No-penalty way out of a say-it room (no microphone, noisy room...).</summary>
+        void OnTraceInsteadPressed()
+        {
+            if (_state != State.Speaking) return;
+            _voice.StopListening();
+            _hud.SetSubHint("");
+            _state = State.LockingIn;
+            StartCoroutine(BeginTracing());
+        }
+
         void OnRetakePressed()
         {
-            if (_state != State.Tracing) return;
+            if (_state != State.Tracing && _state != State.Speaking) return;
+            _voice.StopListening();
+            _hud.SetSubHint("");
             _hud.ShowTracing(false);
             _hud.SetPlayingChrome(false);
             _hud.SetHint("Turn the room away, then line it up again when you're ready.");
@@ -430,15 +511,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _drawn.Clear();
             _hud.ClearTrace();
             ShowGuide();
-            if (failedTraceCostsHeart)
-            {
-                _hud.SetHint($"Not quite ({Mathf.RoundToInt(accuracy * 100f)}%). Follow the blue dots and try again.");
-                LoseHeart();
-            }
-            else
-            {
-                _hud.SetHint($"Not quite ({Mathf.RoundToInt(accuracy * 100f)}%). Follow the blue dots and try again.");
-            }
+            _hud.SetHint("Not quite. Follow the blue dots and try again.");
+            if (failedTraceCostsHeart) LoseHeart();
         }
 
         /// <summary>After a miss, dots show how the letter is formed, right over the shapes.</summary>
@@ -463,9 +537,17 @@ namespace OtherwiseLabs.IsoPuzzle
             yield return new WaitForSeconds(1.1f);
             _hud.ShowTracing(false);
 
-            float chance = _hearts < IsoHud.MaxHearts ? potionChanceWhenHurt : potionChance;
-            if (_rng.NextDouble() < chance)
+            // Balanced loot: only when hurt (more likely the more hurt), and
+            // never in two rooms back to back.
+            int missing = IsoHud.MaxHearts - _hearts;
+            float chance = missing <= 0 ? 0f : (missing == 1 ? potionChanceOneHeartDown : potionChanceTwoHeartsDown);
+            bool cooledDown = _roomsCleared - _lastLootRoom >= 2;
+            if (cooledDown && _rng.NextDouble() < chance)
+            {
+                _lastLootRoom = _roomsCleared;
+                SaveRun(false);
                 yield return LootDrop();
+            }
 
             yield return new WaitForSeconds(0.3f);
             StartCoroutine(SwapRoom());
@@ -589,6 +671,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = false;
             _hud.SetPlayingChrome(false);
             _hud.SetPauseAvailable(false);
+            _hud.SetSubHint("");
+            _voice.StopListening();
             IsoSave.ClearRun();
             int best = Mathf.Max(_roomsCleared, IsoSave.Best);
             IsoSave.Best = best;

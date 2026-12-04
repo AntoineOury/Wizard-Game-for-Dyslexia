@@ -57,16 +57,37 @@ turning slowly behind the menu:
    several strokes have time to finish.
    - **Pass:** "That's the letter B!" and rooms cleared +1. Then a loot roll
      (step 6), and the room sinks away while a new random one rises.
-   - **Fail:** you **lose a heart**, the ink clears, and blue guide dots show
-     how the letter is formed over the shapes.
+   - **Fail:** "Not quite. Follow the blue dots and try again." (no score or
+     percentage shown). You **lose a heart**, the ink clears, and blue guide
+     dots show how the letter is formed over the shapes.
    - **Turn again** goes back to turning the room for free. Turn away from
      the letter first; it won't lock again until the view has left it.
-6. **Potion loot.** After a cleared room, a health potion sometimes drops
-   (22% of the time, or 45% when you're hurt). The traced letter's pieces
-   shrink away, the potion falls onto the floor where the letter was, and
-   the game waits for the player to **tap/click it**. The room can still be
-   turned meanwhile. Picked up, it flies into the hearts (+1). Potions can't
-   be saved, so with full hearts it fizzles away when tapped.
+
+   **Say-it-out-loud rooms.** From the second room on, about 1 room in 3
+   (`sayRoomChance`, 0.35) asks "Say the letter out loud!" instead of
+   tracing. The microphone listens for every letter, by name ("bee",
+   "double u") or sound ("buh"), through the Creature Game's
+   `VoiceLetterListener`.
+   - **Right letter:** the room is cleared, the same as a correct trace.
+   - **A different letter** (say "dee" for B): "That sounded like "D". Look
+     again and say the letter!" and you lose a heart
+     (`wrongSpokenLetterCostsHeart`).
+   - A status line above the hint shows what the microphone is doing
+     ("Listening...", "Heard ...", or a permission problem).
+   - **Trace instead** (bottom left) switches that room to tracing with no
+     penalty, for when the microphone can't hear. **Turn again** works too.
+   - Speech works in browser builds on Chrome, Edge and Safari (the browser
+     asks for microphone permission) and in the Windows Editor or builds.
+     Where it isn't available (Firefox, the Mac Editor), every room is a
+     tracing room.
+6. **Potion loot (balanced).** After a cleared room a health potion may drop,
+   but **never when hearts are full** and **never in two rooms in a row**.
+   One heart down: 30% (`potionChanceOneHeartDown`). Two hearts down: 55%
+   (`potionChanceTwoHeartsDown`). The last drop is part of the save, so
+   Continue can't get around the rule. On a drop, the letter's pieces shrink
+   away, the potion falls onto the floor where the letter was, and the game
+   waits for the player to **tap/click it**. The room can still be turned
+   meanwhile. Picked up, it flies into the hearts (+1).
 7. **Out of hearts:** the game-over card shows rooms cleared and your best run
    (stored in PlayerPrefs under `IsoPuzzle.BestRooms`). Press **Play again**
    or **Main menu**.
@@ -113,13 +134,14 @@ Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 - **Inspector knobs on `IsoPuzzleGame`:** `seed` (0 means a new run every
   time; any other number repeats the same rooms, handy for testing), alignment
   tolerances, `lockInFactor`, `flatRooms`, trace threshold (0.6, same as the
-  Creature Game), `evaluateDelay`, whether failed traces cost hearts, and
+  Creature Game), `evaluateDelay`, `sayRoomChance`, `speechLanguage`
+  (en-US), whether failed traces or wrong spoken letters cost hearts, and
   the potion loot chances.
 
 | Script | Job |
 |---|---|
 | `IsoMainMenu` | Main menu scene: New Game, Continue, Settings (volume), Quit |
-| `IsoPuzzleGame` | Run flow: hearts, score, lock-in, tracing, potion loot, pause, autosave, game over |
+| `IsoPuzzleGame` | Run flow: hearts, score, lock-in, tracing or saying the letter, potion loot, pause, autosave, game over |
 | `IsoSave` | PlayerPrefs storage: the unfinished run, best score, volume; `IsoLaunch` passes New/Continue between scenes |
 | `IsoUI` | Shared UI builders (canvas, panels, labels, buttons, cards, slider) |
 | `IsoRoomBuilder` | Builds a room: platform, hidden letter, decoys, palette |
@@ -138,9 +160,10 @@ displays. UI buttons use the normal EventSystem.
 
 ## Known limits / next ideas
 
-- The only link to the rest of the project is `LetterShapes` (a shared,
-  read-only stroke table). Copy it into this folder if the games must be fully
-  separate.
+- The only links to the rest of the project are two Creature Game helpers:
+  `LetterShapes` (the stroke table) and `VoiceLetterListener` (speech, using
+  `Plugins/WebGL/WebSpeech.jslib`). Copy them into this folder if the games
+  must be fully separate.
 - Materials use `Shader.Find("Universal Render Pipeline/Lit")`. If shapes come
   out pink in a build, add that shader (and URP/Unlit for the potion) to
   *Project Settings > Graphics > Always Included Shaders*.

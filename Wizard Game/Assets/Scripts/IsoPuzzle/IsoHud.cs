@@ -21,6 +21,7 @@ namespace OtherwiseLabs.IsoPuzzle
 
         public RectTransform CanvasRect { get; private set; }
         public Button RetakeButton { get; private set; }
+        public Button TraceInsteadButton { get; private set; }
         public Button PauseButton { get; private set; }
         public Button SaveExitButton { get; private set; }
         public Button QuitButton { get; private set; }
@@ -33,7 +34,7 @@ namespace OtherwiseLabs.IsoPuzzle
 
         Sprite _heart;
         Image[] _hearts;
-        Text _score, _hint, _gameOverText;
+        Text _score, _hint, _subHint, _gameOverText;
         Image _flash;
         float _flashAlpha;
         Color _flashColor;
@@ -116,9 +117,21 @@ namespace OtherwiseLabs.IsoPuzzle
             _hint = IsoUI.Label(hintBack, "Text", "", 32, TextAnchor.MiddleCenter, IsoUI.Ink);
             IsoUI.Stretch(_hint.rectTransform);
 
+            // Small status line above the hint (what the microphone hears).
+            _subHint = IsoUI.Label(transform, "Sub Hint", "", 26, TextAnchor.MiddleCenter, IsoUI.Ink);
+            var sub = _subHint.rectTransform;
+            sub.anchorMin = sub.anchorMax = sub.pivot = new Vector2(0.5f, 0f);
+            sub.anchoredPosition = new Vector2(0f, 146f);
+            sub.sizeDelta = new Vector2(1100f, 44f);
+
             // "Turn again" (only while tracing).
             RetakeButton = IsoUI.PillButton(transform, "Turn again", new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(-180f, 70f));
             RetakeButton.gameObject.SetActive(false);
+
+            // "Trace instead" (only in say-it-out-loud rooms): the way out when
+            // the microphone can't hear, with no penalty.
+            TraceInsteadButton = IsoUI.PillButton(transform, "Trace instead", new Vector2(0f, 0f), new Vector2(0.5f, 0f), new Vector2(180f, 70f));
+            TraceInsteadButton.gameObject.SetActive(false);
 
             // Colour wash for hits and heals.
             var flash = IsoUI.Panel(transform, "Wash", new Color(1f, 1f, 1f, 0f));
@@ -181,6 +194,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _hint.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(text));
         }
 
+        public void SetSubHint(string text) => _subHint.text = text ?? "";
+
         public void Flash(Color color, float strength = 1f)
         {
             _flashColor = color;
@@ -227,7 +242,11 @@ namespace OtherwiseLabs.IsoPuzzle
 
         public void HideGameOver() => _gameOverCard.SetActive(false);
 
-        public void SetPlayingChrome(bool retakeVisible) => RetakeButton.gameObject.SetActive(retakeVisible);
+        public void SetPlayingChrome(bool retakeVisible, bool traceInsteadVisible = false)
+        {
+            RetakeButton.gameObject.SetActive(retakeVisible);
+            TraceInsteadButton.gameObject.SetActive(traceInsteadVisible);
+        }
 
         public void SetPauseAvailable(bool available) => PauseButton.gameObject.SetActive(available);
 
