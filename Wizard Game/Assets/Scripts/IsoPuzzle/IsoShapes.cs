@@ -17,17 +17,38 @@ namespace OtherwiseLabs.IsoPuzzle
     public static class IsoShapes
     {
         static readonly Dictionary<Color, Material> _materials = new Dictionary<Color, Material>();
-        static Shader _litShader;
-        static Shader _unlitShader;
+        static Material _litTemplate;
+        static Material _unlitTemplate;
+
+        // Template materials in Assets/Resources/IsoPuzzle. They matter for
+        // builds: Unity only ships shaders that some asset in the build uses,
+        // so a bare Shader.Find("Universal Render Pipeline/Lit") works in the
+        // Editor but returns nothing in a WebGL build made of only these
+        // scenes, and no shape could get a material. Resources always ship,
+        // and with them the shaders (and the shader variants) they use.
+        const string LitTemplatePath = "IsoPuzzle/IsoLit";
+        const string UnlitTemplatePath = "IsoPuzzle/IsoUnlit";
+
+        static Material Template(ref Material cache, string path, params string[] fallbackShaders)
+        {
+            if (cache != null) return cache;
+            cache = Resources.Load<Material>(path);
+            if (cache != null) return cache;
+            foreach (string name in fallbackShaders)
+            {
+                Shader shader = Shader.Find(name);
+                if (shader != null) return cache = new Material(shader);
+            }
+            Debug.LogError($"[IsoPuzzle] No material template at Resources/{path} and none of its shaders were found; shapes will not show.");
+            return cache = new Material(Shader.Find("Hidden/InternalErrorShader"));
+        }
 
         public static Material Lit(Color color)
         {
             if (_materials.TryGetValue(color, out Material cached) && cached != null) return cached;
-            if (_litShader == null)
-                _litShader = Shader.Find("Universal Render Pipeline/Lit")
-                             ?? Shader.Find("Universal Render Pipeline/Simple Lit")
-                             ?? Shader.Find("Standard");
-            var material = new Material(_litShader) { color = color, name = "Iso " + ColorUtility.ToHtmlStringRGB(color) };
+            Material template = Template(ref _litTemplate, LitTemplatePath,
+                                         "Universal Render Pipeline/Lit", "Universal Render Pipeline/Simple Lit", "Standard");
+            var material = new Material(template) { color = color, name = "Iso " + ColorUtility.ToHtmlStringRGB(color) };
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
             if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.15f);
             if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", 0.15f);
@@ -38,9 +59,9 @@ namespace OtherwiseLabs.IsoPuzzle
         /// <summary>Unlit, for things that should glow regardless of light (potions).</summary>
         public static Material Glow(Color color)
         {
-            if (_unlitShader == null)
-                _unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            var material = new Material(_unlitShader) { color = color, name = "Iso Glow" };
+            Material template = Template(ref _unlitTemplate, UnlitTemplatePath,
+                                         "Universal Render Pipeline/Unlit", "Sprites/Default");
+            var material = new Material(template) { color = color, name = "Iso Glow" };
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
             return material;
         }

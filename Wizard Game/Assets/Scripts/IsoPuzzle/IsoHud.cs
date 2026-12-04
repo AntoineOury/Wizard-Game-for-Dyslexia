@@ -73,6 +73,7 @@ namespace OtherwiseLabs.IsoPuzzle
             pause.anchoredPosition = new Vector2(80f, TopY - 33f);
             pause.sizeDelta = new Vector2(88f, 88f);
             PauseButton = pause.gameObject.AddComponent<Button>();
+            PauseButton.onClick.AddListener(() => IsoSfx.Play(IsoSfx.Sound.Click));
             for (int bar = 0; bar < 2; bar++)
             {
                 var b = IsoUI.Panel(pause, "Bar", Color.white);

@@ -233,6 +233,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = false;
             _orbit.CancelPress();
             _stroking = false;
+            IsoSfx.SetScribble(0f);
             Time.timeScale = 0f;
             _hud.ShowPause(true);
         }
@@ -324,6 +325,7 @@ namespace OtherwiseLabs.IsoPuzzle
             const float popEach = 0.35f;
             float stagger = arriving.Count > 0 ? Mathf.Min(0.03f, 0.8f / arriving.Count) : 0f;
             float total = Mathf.Max(turnTime, popEach + stagger * arriving.Count);
+            var popped = new bool[arriving.Count];
             for (float t = 0f; t < total; t += Time.deltaTime)
             {
                 _orbit.Camera.backgroundColor = Color.Lerp(fromBg, _room.Background, Mathf.Clamp01(t / 0.6f));
@@ -331,6 +333,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 {
                     if (arriving[i] == null) continue;
                     float k = Mathf.Clamp01((t - i * stagger) / popEach);
+                    if (k > 0f && !popped[i]) { popped[i] = true; IsoSfx.Play(IsoSfx.Sound.Pop, 0.5f); }
                     float pop = k < 1f ? Mathf.Sin(k * Mathf.PI * 0.5f) * (1f + 0.2f * Mathf.Sin(k * Mathf.PI)) : 1f;
                     arriving[i].transform.localScale = targetScales[i] * pop;
                 }
@@ -499,6 +502,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = false;
             _orbit.CancelPress();
             _hud.SetHint("It lines up!");
+            IsoSfx.Play(IsoSfx.Sound.LockIn);
             _orbit.EaseTo(Current.TargetYaw, Current.TargetPitch, 0.3f, () => StartCoroutine(AfterLockIn()));
         }
 
@@ -570,6 +574,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.SetHint($"{letters[0]} and {letters[1]} make one sound together, like in \"{d.Example}\". Say it!");
             _hud.SetAltButton("Skip");
             _speech.Listen(IsoSpeech.DigraphPhrases(letters));
+            IsoSfx.Play(IsoSfx.Sound.Listen, 0.6f);
             _state = State.Speaking;
         }
 
@@ -601,6 +606,8 @@ namespace OtherwiseLabs.IsoPuzzle
             const float each = 0.55f;
             float stagger = pieces.Count > 0 ? Mathf.Min(0.04f, 0.9f / pieces.Count) : 0f;
             float total = each + stagger * pieces.Count;
+            var lifted = new bool[pieces.Count];
+            IsoSfx.Play(IsoSfx.Sound.Whoosh, 0.6f);
             for (float t = 0f; t < total; t += Time.deltaTime)
             {
                 for (int i = 0; i < pieces.Count; i++)
@@ -608,6 +615,7 @@ namespace OtherwiseLabs.IsoPuzzle
                     if (pieces[i] == null) continue;
                     float k = Mathf.Clamp01((t - i * stagger) / each);
                     if (k <= 0f) continue;
+                    if (!lifted[i]) { lifted[i] = true; IsoSfx.Play(IsoSfx.Sound.Pop, 0.45f); }
                     float lift = k * k * 2.2f;
                     pieces[i].position = starts[i] + Vector3.up * lift;
                     pieces[i].Rotate(spins[i] * Time.deltaTime, Space.World);
@@ -674,6 +682,15 @@ namespace OtherwiseLabs.IsoPuzzle
         {
             Vector2 viewport = IsoPointer.Viewport;
 
+            // Pencil scratch: louder the faster the stroke moves.
+            if (_stroking && Input.GetMouseButton(0))
+            {
+                float speed = (viewport - _lastPointer).magnitude / Mathf.Max(Time.unscaledDeltaTime, 0.001f);
+                IsoSfx.SetScribble(Mathf.Clamp01(speed / 1.2f));
+            }
+            else IsoSfx.SetScribble(0f);
+            _lastPointer = viewport;
+
             if (Input.GetMouseButtonDown(0) && !_orbit.PointerOverButton())
             {
                 _stroking = true;
@@ -704,13 +721,17 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.Dot(viewport, 22f, InkColor);
         }
 
+        Vector2 _lastPointer;
+
         void Evaluate()
         {
             _evaluateAt = 0f;
+            IsoSfx.SetScribble(0f);
             float accuracy = LetterShapes.ScoreTrace(_drawn, Current.Letter);
             if (accuracy >= traceAccuracyThreshold)
             {
                 IsoProgress.MarkTraced(Current.Letter);
+                IsoSfx.Play(IsoSfx.Sound.Correct);
                 _hud.ShowTracing(false);
                 _onTraced?.Invoke();
                 return;
@@ -721,6 +742,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.ClearTrace();
             ShowGuide();
             _hud.SetHint("Not quite. Follow the blue dots and try again.");
+            IsoSfx.Play(IsoSfx.Sound.Wrong);
             if (failedTraceCostsHeart) LoseHeart();
         }
 
@@ -758,6 +780,7 @@ namespace OtherwiseLabs.IsoPuzzle
             // Listen for every letter, so saying a different one (b for d...)
             // is heard as that letter rather than ignored.
             _speech.Listen(IsoSpeech.AllLetterPhrases());
+            IsoSfx.Play(IsoSfx.Sound.Listen, 0.6f);
             _state = State.Speaking;
         }
 
@@ -770,6 +793,7 @@ namespace OtherwiseLabs.IsoPuzzle
             {
                 _speech.StopListening();
                 _hud.SetAltButton(null);
+                if (_speakTarget.Length == 1) IsoSfx.Play(IsoSfx.Sound.Correct);
                 System.Action done = _onSpoken;
                 _onSpoken = null;
                 done?.Invoke();
@@ -782,6 +806,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 _hud.SetHint($"Was that {_speakTarget} or {token}? They sound alike. Say it once more, slowly!");
                 return;
             }
+            IsoSfx.Play(IsoSfx.Sound.Wrong);
             _hud.SetHint($"I heard \"{token}\", but this letter isn't {token}. Look again and say it!");
             if (wrongSpokenLetterCostsHeart) LoseHeart();
         }
@@ -832,6 +857,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _roomsCleared++;
             _lastRoomWasDigraph = _kind == RoomKind.Digraph;
             _hud.SetScore(_roomsCleared);
+            IsoSfx.Play(IsoSfx.Sound.RoomCleared);
             _hud.SetAltButton(null);
             _hud.SetSubHint("");
             if (message != null) _hud.SetHint(message);
@@ -883,6 +909,7 @@ namespace OtherwiseLabs.IsoPuzzle
             }
             t.position = rest;
             _loot.Rest(t.localPosition);
+            IsoSfx.Play(IsoSfx.Sound.PotionLand);
 
             // Wait for the tap. The room can still be turned to look at it.
             _lootTapped = false;
@@ -890,6 +917,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = true;
             _hud.SetHint("Loot! Tap the potion to pick it up.");
             while (!_lootTapped) yield return null;
+            IsoSfx.Play(IsoSfx.Sound.PotionPickUp);
             _orbit.InputEnabled = false;
             _state = State.Busy;
 
@@ -912,6 +940,7 @@ namespace OtherwiseLabs.IsoPuzzle
             SaveRun(_roomInProgress);
             _hud.Flash(new Color(1f, 0.55f, 0.7f), 0.45f);
             _hud.SetHint("Glug! One heart back.");
+            IsoSfx.Play(IsoSfx.Sound.Glug);
             yield return new WaitForSeconds(0.8f);
         }
 
@@ -932,6 +961,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hearts = Mathf.Max(0, _hearts - 1);
             _hud.SetHearts(_hearts);
             _hud.ShakeHearts();
+            IsoSfx.Play(IsoSfx.Sound.HeartLost);
             _hud.Flash(new Color(0.9f, 0.2f, 0.25f), 0.35f);
             SaveRun(_roomInProgress);
             if (_hearts == 0) StartCoroutine(GameOver());
@@ -949,11 +979,16 @@ namespace OtherwiseLabs.IsoPuzzle
             int best = Mathf.Max(_roomsCleared, IsoSave.Best);
             IsoSave.Best = best;
             yield return new WaitForSeconds(1.1f);
+            IsoSfx.Play(IsoSfx.Sound.GameOver);
             _hud.ShowTracing(false);
             _hud.SetHint("");
             _hud.ShowGameOver(_roomsCleared, best);
         }
 
-        void OnDestroy() => Time.timeScale = 1f;
+        void OnDestroy()
+        {
+            Time.timeScale = 1f;
+            IsoSfx.SetScribble(0f);
+        }
     }
 }

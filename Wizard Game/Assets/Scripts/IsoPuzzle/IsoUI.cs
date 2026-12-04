@@ -105,6 +105,7 @@ namespace OtherwiseLabs.IsoPuzzle
             rt.anchoredPosition = position;
             rt.sizeDelta = size ?? new Vector2(320f, 96f);
             var button = rt.gameObject.AddComponent<Button>();
+            button.onClick.AddListener(() => IsoSfx.Play(IsoSfx.Sound.Click));
             Text text = Label(rt, "Label", label, fontSize, TextAnchor.MiddleCenter, Color.white);
             Stretch(text.rectTransform);
             return button;

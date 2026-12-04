@@ -185,11 +185,41 @@ Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 | `IsoSave` | PlayerPrefs storage: the unfinished run, best score, volume; `IsoProgress` (letters traced/said, across runs); `IsoLaunch` passes New/Continue between scenes |
 | `IsoUI` | Shared UI builders (canvas, panels, labels, buttons, cards, slider) |
 | `IsoRoomBuilder` | Builds a room: platform, one or two hidden letters, decoys, palette |
-| `IsoShapes` | ProBuilder shape wrappers and shared URP materials |
+| `IsoShapes` | ProBuilder shape wrappers and shared URP materials (copied from the templates in `Assets/Resources/IsoPuzzle/`) |
+| `IsoSfx` | All sound effects, synthesized in code (no audio files), plus the pencil scratch while tracing |
 | `IsoOrbitCamera` | Orthographic orbit camera; drag, keys, flick, lock-in easing |
 | `IsoHud` | In-game UI (pause button, hearts, score, hint, ink layer, pause and game-over pop-ups) |
 | `IsoPotion` | The loot potion model, its idle bob and fizzle animation |
 | `IsoPointer` | Browser-accurate pointer position (via `Plugins/WebGL/WebPointer.jslib`) |
+
+## Sounds
+
+Every sound is generated in code by `IsoSfx` when first played, so there are
+no audio files to import, and it works in WebGL. The Settings volume covers
+all of them.
+
+| When | Sound |
+| --- | --- |
+| Any button | soft click |
+| Shapes pop into a new room, or a letter tidies itself away | a patter of little pops (plus a whoosh when a letter starts cleaning up) |
+| The view locks onto a letter | two-note chime |
+| Tracing | pencil scratch, louder and brighter the faster the stroke |
+| Letter traced or said correctly | rising four-note bell |
+| Missed trace, or a wrong spoken letter | two soft falling notes |
+| Heart lost | low thump |
+| Room cleared | bright four-note fanfare |
+| Potion lands / is picked up / heart back | glass clink / rising sparkle / three glugs |
+| Microphone starts listening | small two-note blip |
+| Game over | slow falling notes |
+
+## WebGL builds (Unity Play)
+
+Shapes get their materials by copying `Resources/IsoPuzzle/IsoLit.mat`
+(URP Lit) and `IsoUnlit.mat` (URP Unlit). Don't delete or move these.
+Before they existed, a WebGL build of just the Iso Puzzle scenes showed the
+UI but no room: Unity only ships shaders that some asset in the build uses,
+so `Shader.Find("Universal Render Pipeline/Lit")` found nothing and no shape
+could be given a material. Anything in a `Resources` folder always ships.
 
 ## Browser input
 
