@@ -19,6 +19,7 @@ namespace OtherwiseLabs.IsoPuzzle
         public string recentLetters = "";   // oldest first, for "no repeats" letter picking
         public string currentLetter = "";   // the letter of the room in progress; empty = next room not built yet
         public int lastLootRoom = -10;      // room number of the last potion drop, so drops never come back to back
+        public bool lastRoomWasDigraph;     // the room before this one was a digraph room
     }
 
     /// <summary>

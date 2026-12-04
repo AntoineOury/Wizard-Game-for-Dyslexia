@@ -63,14 +63,12 @@ namespace OtherwiseLabs.IsoPuzzle
         public string speechLanguage = "en-US";
 
         [Header("Digraph rooms")]
-        [Tooltip("First room number (rooms cleared) where a digraph room can appear.")]
+        [Tooltip("Digraph rooms are shuffled in among single-letter rooms once this many rooms are cleared (6 = from room 7 on).")]
         public int digraphStartRoom = 6;
         [Range(0f, 1f)] public float digraphChanceAtStart = 0.3f;
         [Range(0f, 1f)] public float digraphChanceMax = 0.6f;
         [Tooltip("Rooms after digraphStartRoom to ramp from the start chance to the max chance.")]
         public int digraphRampRooms = 10;
-        [Tooltip("Chance a single-letter room picks a digraph letter the player doesn't know both ways yet, so digraphs unlock sooner.")]
-        [Range(0f, 1f)] public float digraphLetterBias = 0.4f;
 
         [Header("Mistakes")]
         public bool failedTraceCostsHeart = true;
@@ -93,6 +91,7 @@ namespace OtherwiseLabs.IsoPuzzle
         bool _inputBeforePause;
         bool _roomInProgress;          // the current room is built and not yet cleared
         int _lastLootRoom = -10;
+        bool _lastRoomWasDigraph;      // so digraph rooms never come back to back
         IsoOrbitCamera _orbit;
         IsoHud _hud;
         IsoSpeech _speech;
@@ -115,6 +114,20 @@ namespace OtherwiseLabs.IsoPuzzle
 
         // Speaking.
         string _speakTarget;           // "B", or "SH" for a digraph sound
+        int _soundAlikeHeard;          // times a sound-alike letter (N for M) was heard for this target
+
+        // Letter names speech recognizers often can't tell apart ("em"/"en",
+        // "ef"/"es"). Hearing the sound-alike never costs a heart, and the
+        // second time in a row it counts as the right letter.
+        static readonly string[] SoundAlikeLetters = { "MN", "FS" };
+
+        static bool SoundsAlike(string a, string b)
+        {
+            if (a == null || b == null || a.Length != 1 || b.Length != 1) return false;
+            foreach (string group in SoundAlikeLetters)
+                if (group.IndexOf(a[0]) >= 0 && group.IndexOf(b[0]) >= 0) return true;
+            return false;
+        }
         System.Action _onSpoken;
 
         float Tolerance => Mathf.Max(minTolerance, startTolerance - _roomsCleared * 0.4f);
@@ -169,6 +182,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _recentLetters.Clear();
             _resumeLetters = null;
             _lastLootRoom = -10;
+            _lastRoomWasDigraph = false;
             _runSeed = seed != 0 ? seed : new System.Random().Next(1, int.MaxValue);
             _hud.SetHearts(_hearts);
             _hud.SetScore(0);
@@ -181,6 +195,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _roomsCleared = saved.roomsCleared;
             _hearts = Mathf.Clamp(saved.hearts, 1, IsoHud.MaxHearts);
             _lastLootRoom = saved.lastLootRoom;
+            _lastRoomWasDigraph = saved.lastRoomWasDigraph;
             _recentLetters.Clear();
             foreach (char c in saved.recentLetters ?? "") _recentLetters.Enqueue(c);
             _resumeLetters = string.IsNullOrEmpty(saved.currentLetter) ? null : saved.currentLetter;
@@ -201,6 +216,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 recentLetters = new string(_recentLetters.ToArray()),
                 currentLetter = roomInProgress && _room != null ? _room.Letters : "",
                 lastLootRoom = _lastLootRoom,
+                lastRoomWasDigraph = _lastRoomWasDigraph,
             });
         }
 
@@ -352,9 +368,10 @@ namespace OtherwiseLabs.IsoPuzzle
         }
 
         /// <summary>
-        /// A digraph room once the run is deep enough, more likely the deeper
-        /// it goes, and only with digraphs whose two letters the player has
-        /// already traced and said correctly.
+        /// Past room digraphStartRoom, digraph rooms are shuffled in among the
+        /// single-letter rooms, a little more often the deeper the run goes.
+        /// Never two digraph rooms in a row, and a digraph whose letters came
+        /// up recently is passed over when another one is free.
         /// </summary>
         string PickDigraph(System.Random rng, double roll)
         {
@@ -362,26 +379,22 @@ namespace OtherwiseLabs.IsoPuzzle
             float ramp = digraphRampRooms > 0 ? Mathf.Clamp01((_roomsCleared - digraphStartRoom) / (float)digraphRampRooms) : 1f;
             if (roll >= Mathf.Lerp(digraphChanceAtStart, digraphChanceMax, ramp)) return null;
 
-            bool speech = SpeechAvailable;
-            var ready = new List<string>();
+            if (_lastRoomWasDigraph) return null;
+
+            var fresh = new List<string>();
             foreach (IsoDigraphs.Digraph d in IsoDigraphs.All)
-                if (IsoProgress.Knows(d.Letters[0], speech) && IsoProgress.Knows(d.Letters[1], speech))
-                    ready.Add(d.Letters);
-            return ready.Count == 0 ? null : ready[rng.Next(ready.Count)];
+                if (!_recentLetters.Contains(d.Letters[0]) || !_recentLetters.Contains(d.Letters[1]))
+                    fresh.Add(d.Letters);
+            string picked = fresh.Count > 0
+                ? fresh[rng.Next(fresh.Count)]
+                : IsoDigraphs.All[rng.Next(IsoDigraphs.All.Length)].Letters;
+            Remember(picked[0]);
+            Remember(picked[1]);
+            return picked;
         }
 
         char PickLetter(System.Random rng)
         {
-            // Sometimes steer toward digraph letters not yet known both ways,
-            // so digraph rooms unlock over time.
-            if (rng.NextDouble() < digraphLetterBias)
-            {
-                bool speech = SpeechAvailable;
-                var needed = new List<char>();
-                foreach (char c in IsoDigraphs.Letters)
-                    if (!IsoProgress.Knows(c, speech) && !_recentLetters.Contains(c)) needed.Add(c);
-                if (needed.Count > 0) return Remember(needed[rng.Next(needed.Count)]);
-            }
             for (int tries = 0; tries < 30; tries++)
             {
                 char letter = (char)('A' + rng.Next(26));
@@ -407,8 +420,10 @@ namespace OtherwiseLabs.IsoPuzzle
                 _hud.SetHint(_letterIndex == 0 ? "Two letters hide in this room! Find the first one." : "Now find the second letter!");
             else if (_roomsCleared == 0)
                 _hud.SetHint("Drag to turn the room. Find the letter hiding in the shapes!");
+            else if (_roomsCleared == flatRooms)
+                _hud.SetHint("Drag up and down too, this letter may hide above or below.");
             else
-                _hud.SetHint(_orbit.PitchLocked ? "Find this room's letter!" : "Drag up and down too, this letter may hide above or below.");
+                _hud.SetHint("");   // the controls are known by now: keep the screen clear
         }
 
         void Update()
@@ -524,6 +539,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 return;
             }
             _speakTarget = letters;
+            _speech.Preferred = letters;
             _onSpoken = () => StartCoroutine(RoomCleared($"Yes! {letters[0]} and {letters[1]} say \"{d.Sound}\"!"));
             _hud.SetHint($"{letters[0]} and {letters[1]} make one sound together, like in \"{d.Example}\". Say it!");
             _hud.SetAltButton("Skip");
@@ -702,6 +718,8 @@ namespace OtherwiseLabs.IsoPuzzle
         {
             char letter = Current.Letter;
             _speakTarget = letter.ToString();
+            _speech.Preferred = _speakTarget;
+            _soundAlikeHeard = 0;
             _onSpoken = () =>
             {
                 IsoProgress.MarkSaid(letter);
@@ -720,7 +738,9 @@ namespace OtherwiseLabs.IsoPuzzle
         void OnHeard(string token, string heard)
         {
             if (_paused || _state != State.Speaking) return;
-            if (token == _speakTarget)
+            bool soundAlike = SoundsAlike(token, _speakTarget);
+            if (soundAlike) _soundAlikeHeard++;
+            if (token == _speakTarget || (soundAlike && _soundAlikeHeard >= 2))
             {
                 _speech.StopListening();
                 _hud.SetAltButton(null);
@@ -730,7 +750,13 @@ namespace OtherwiseLabs.IsoPuzzle
                 return;
             }
             // Only letters reach here (digraph steps listen for one sound).
-            _hud.SetHint($"That sounded like \"{token}\". Look again and say the letter!");
+            if (soundAlike)
+            {
+                // The microphone mixes these two up, so ask again instead of punishing.
+                _hud.SetHint($"Was that {_speakTarget} or {token}? They sound alike. Say it once more, slowly!");
+                return;
+            }
+            _hud.SetHint($"I heard \"{token}\", but this letter isn't {token}. Look again and say it!");
             if (wrongSpokenLetterCostsHeart) LoseHeart();
         }
 
@@ -778,6 +804,7 @@ namespace OtherwiseLabs.IsoPuzzle
         {
             _state = State.Busy;
             _roomsCleared++;
+            _lastRoomWasDigraph = _kind == RoomKind.Digraph;
             _hud.SetScore(_roomsCleared);
             _hud.SetAltButton(null);
             _hud.SetSubHint("");

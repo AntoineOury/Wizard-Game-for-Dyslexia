@@ -46,6 +46,10 @@ turning slowly behind the menu:
 2. **Turn the room.** Drag left and right to turn it. From room 4 on, drag up
    and down as well, because the letter may hide higher or lower. Arrow keys
    or WASD also work. A quick flick keeps the room spinning for a moment.
+   The control hints show only once each, to keep the screen clear: "Drag to
+   turn the room..." in the first room, and "Drag up and down too..." in the
+   first room where up and down unlocks. Other single-letter rooms show no
+   hint while exploring.
 3. **Find the letter.** There is no on-screen frame or meter; the shapes
    themselves are the clue.
 4. **Lock in.** Let go (or release the key) close enough to the letter's
@@ -70,12 +74,18 @@ turning slowly behind the menu:
    **Say rooms.** From the second room on, about 1 single-letter room in 3
    (`sayRoomChance`, 0.35) asks "Say the letter out loud!". The microphone
    listens for every letter, by name ("bee", "double u") or sound ("buh").
-   - **A different letter** (say "dee" for B): "That sounded like "D"..." and
-     you lose a heart (`wrongSpokenLetterCostsHeart`).
+   - **A different letter** (say "dee" for B): "I heard "D", but this letter
+     isn't D..." and you lose a heart (`wrongSpokenLetterCostsHeart`).
+   - **Sound-alike letters.** Recognizers often write "em" as N and "ef" as S.
+     When the browser offers several guesses, a guess matching the room's
+     letter always wins (`IsoSpeech.Preferred`). If only the sound-alike is
+     heard (N for M, S for F, either way round), there's no heart lost: "Was
+     that M or N? They sound alike. Say it once more, slowly!" The second
+     time in a row it counts as correct.
    - A status line above the hint shows what the microphone is doing.
    - **Trace instead** (bottom left) switches to tracing with no penalty.
 
-   **Digraph rooms.** These are the slow difficulty ramp. Two letters hide
+   **Digraph rooms.** Two letters hide
    in the room, each lined up from its own angle (110° to 250° apart). The
    shapes of each letter are placed so they don't clutter the other letter's
    view.
@@ -86,13 +96,13 @@ turning slowly behind the menu:
       **says the digraph's sound**, and the room is cleared.
    - Digraphs: SH, CH, TH, WH, PH, CK, NG (`IsoDigraphs`, with the sounds and
      the words a recognizer might write down for them).
-   - **When they appear:** from room `digraphStartRoom` (6) on, with a chance
-     that ramps from 30% to 60% over the next 10 rooms. A digraph is only
-     picked once the player has **traced and said both of its letters
-     correctly** before. That progress is kept across runs (`IsoProgress`,
-     PlayerPrefs) because it is learning, not run progress. To get there
-     sooner, single-letter rooms lean toward digraph letters the player
-     doesn't know yet (`digraphLetterBias`, 40%).
+   - **When they appear:** after room `digraphStartRoom` (6), so from room 7
+     on, digraph rooms are shuffled in among the single-letter rooms. The
+     chance ramps from 30% to 60% over the next 10 rooms. There are never two
+     digraph rooms in a row (saved with the run), and a digraph whose letters
+     came up recently is passed over while another is free. No letter
+     mastery is needed. `IsoProgress` still records letters traced and said,
+     but nothing gates on it now.
    - Speech is unreliable on bare sounds, so a wrong digraph sound never
      costs a heart; the hint just teaches it again. **Skip** (bottom left)
      moves past a saying step with no penalty. Skipping the digraph sound
@@ -102,8 +112,7 @@ turning slowly behind the menu:
 
    Speech works in browser builds on Chrome, Edge and Safari (the browser
    asks for microphone permission) and on Windows. Where it isn't available
-   (Firefox, the Mac Editor), say rooms become trace rooms, and "known"
-   letters only need tracing.
+   (Firefox, the Mac Editor), say rooms become trace rooms.
 6. **Potion loot (balanced).** After a cleared room a health potion may drop,
    but **never when hearts are full** and **never in two rooms in a row**.
    One heart down: 30% (`potionChanceOneHeartDown`). Two hearts down: 55%

@@ -32,6 +32,12 @@ namespace OtherwiseLabs.IsoPuzzle
         public event Action<string> HeardOther;
 
         public string language = "en-US";
+        /// <summary>
+        /// The token the game hopes to hear. When the browser offers several
+        /// guesses for one utterance ("en", "em"...), a guess matching this
+        /// wins over an earlier guess matching some other token.
+        /// </summary>
+        public string Preferred { get; set; }
         public bool IsListening { get; private set; }
         public string StatusReport { get; private set; } = "";
 
@@ -118,6 +124,9 @@ namespace OtherwiseLabs.IsoPuzzle
             _lastPayloadAt = Time.unscaledTime;
 
             string[] alternatives = payload.Split('\t');
+            if (!string.IsNullOrEmpty(Preferred))
+                foreach (string alternative in alternatives)
+                    if (TryMatch(alternative, out string preferred) && preferred == Preferred) { Report(preferred, alternative.Trim()); return; }
             foreach (string alternative in alternatives)
                 if (TryMatch(alternative, out string token)) { Report(token, alternative.Trim()); return; }
             SetStatus($"Heard \"{alternatives[0].Trim()}\"");
