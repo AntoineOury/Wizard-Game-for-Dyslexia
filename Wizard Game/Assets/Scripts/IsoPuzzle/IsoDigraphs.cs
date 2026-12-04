@@ -19,6 +19,8 @@ namespace OtherwiseLabs.IsoPuzzle
             public string[] SpokenForms;
         }
 
+        // No PH: its sound is "f", so the room ended up telling players that
+        // P says "f", which reads as the P being mistaken for an F.
         public static readonly Digraph[] All =
         {
             new Digraph { Letters = "SH", Sound = "sh", Example = "ship",
@@ -29,8 +31,6 @@ namespace OtherwiseLabs.IsoPuzzle
                           SpokenForms = new[] { "th", "thh", "thuh", "the", "thumb", "thin", "thing", "think" } },
             new Digraph { Letters = "WH", Sound = "wh", Example = "whale",
                           SpokenForms = new[] { "wh", "wuh", "wha", "what", "whale", "when", "wheel", "why" } },
-            new Digraph { Letters = "PH", Sound = "f", Example = "phone",
-                          SpokenForms = new[] { "ph", "f", "ff", "fff", "fuh", "phone", "photo", "fun" } },
             new Digraph { Letters = "CK", Sound = "k", Example = "duck",
                           SpokenForms = new[] { "ck", "k", "kuh", "kk", "duck", "back", "kick", "sock" } },
             new Digraph { Letters = "NG", Sound = "ng", Example = "ring",
@@ -49,6 +49,6 @@ namespace OtherwiseLabs.IsoPuzzle
             => TryGet(letters, out Digraph d) ? d.SpokenForms : new string[0];
 
         /// <summary>Every letter used by some digraph, for biasing letter picks toward them.</summary>
-        public static readonly string Letters = "SHCTWPKNG";
+        public static readonly string Letters = "SHCTWKNG";
     }
 }

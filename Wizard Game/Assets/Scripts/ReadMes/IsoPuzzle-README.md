@@ -95,8 +95,10 @@ turning slowly behind the menu:
    2. "Now find the other letter!" Lock in, trace, say, clean up.
    3. "S and H make one sound together, like in "ship". Say it!" The player
       **says the digraph's sound**, and the room is cleared.
-   - Digraphs: SH, CH, TH, WH, PH, CK, NG (`IsoDigraphs`, with the sounds and
-     the words a recognizer might write down for them).
+   - Digraphs: SH, CH, TH, WH, CK, NG (`IsoDigraphs`, with the sounds and
+     the words a recognizer might write down for them). PH was dropped: its
+     sound is "f", so the room ended up telling players that P says "f",
+     which read as the P being called an F.
    - **When they appear:** after room `digraphStartRoom` (6), so from room 7
      on, digraph rooms are shuffled in among the single-letter rooms. The
      chance ramps from 30% to 60% over the next 10 rooms. There are never two
