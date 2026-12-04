@@ -96,7 +96,8 @@ namespace OtherwiseLabs.IsoPuzzle
         IsoHud _hud;
         IsoSpeech _speech;
         IsoRoom _room;
-        int _letterIndex;              // which hidden letter is being looked for
+        int _letterIndex;              // the hidden letter locked in / being worked on
+        bool[] _letterDone;            // digraph letters can be found in either order
         int _hearts;
         int _roomsCleared;
         int _failedTraces;
@@ -287,6 +288,7 @@ namespace OtherwiseLabs.IsoPuzzle
 
             _room = BuildRoom();
             _letterIndex = 0;
+            _letterDone = new bool[_room.Hidden.Count];
             _failedTraces = 0;
             _lockArmed = true;
             _roomInProgress = true;
@@ -302,7 +304,17 @@ namespace OtherwiseLabs.IsoPuzzle
             foreach (GameObject go in arriving) { targetScales.Add(go.transform.localScale); go.transform.localScale = Vector3.zero; }
 
             // Turn to a starting view well away from the first letter, gently.
-            float offset = Mathf.Lerp(80f, 170f, (float)_rng.NextDouble()) * (_rng.NextDouble() < 0.5 ? -1f : 1f);
+            // In a digraph room the start must also be well away from the
+            // second letter, since either letter can be found first.
+            float offset = 0f;
+            for (int tries = 0; tries < 12; tries++)
+            {
+                offset = Mathf.Lerp(80f, 170f, (float)_rng.NextDouble()) * (_rng.NextDouble() < 0.5 ? -1f : 1f);
+                bool clear = true;
+                foreach (IsoHiddenLetter hidden in _room.Hidden)
+                    if (Mathf.Abs(Mathf.DeltaAngle(Current.TargetYaw + offset, hidden.TargetYaw)) < 60f) clear = false;
+                if (clear) break;
+            }
             float startPitch = _orbit.PitchLocked ? IsoOrbitCamera.DefaultPitch : Mathf.Lerp(20f, 60f, (float)_rng.NextDouble());
             float turnTime = old != null ? 0.9f : 0.01f;
             if (old != null) _orbit.EaseTo(Current.TargetYaw + offset, startPitch, turnTime);
@@ -417,7 +429,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.SetAltButton(null);
             _hud.SetSubHint("");
             if (_kind == RoomKind.Digraph)
-                _hud.SetHint(_letterIndex == 0 ? "Two letters hide in this room! Find the first one." : "Now find the second letter!");
+                _hud.SetHint(LettersLeft() == _room.Hidden.Count ? "Two letters hide in this room! Find them." : "Now find the other letter!");
             else if (_roomsCleared == 0)
                 _hud.SetHint("Drag to turn the room. Find the letter hiding in the shapes!");
             else if (_roomsCleared == flatRooms)
@@ -449,9 +461,23 @@ namespace OtherwiseLabs.IsoPuzzle
             }
         }
 
+        int LettersLeft()
+        {
+            int left = 0;
+            foreach (bool done in _letterDone) if (!done) left++;
+            return left;
+        }
+
         void UpdateExploring()
         {
-            float error = _orbit.AngleTo(Current.TargetYaw, Current.TargetPitch);
+            // Any letter still hiding can be found, in any order: aim at the closest.
+            float error = float.MaxValue;
+            for (int i = 0; i < _room.Hidden.Count; i++)
+            {
+                if (_letterDone[i]) continue;
+                float e = _orbit.AngleTo(_room.Hidden[i].TargetYaw, _room.Hidden[i].TargetPitch);
+                if (e < error) { error = e; _letterIndex = i; }
+            }
             if (!_lockArmed)
             {
                 if (error > LockRadius * 1.5f) _lockArmed = true;
@@ -512,11 +538,11 @@ namespace OtherwiseLabs.IsoPuzzle
         {
             IsoHiddenLetter done = Current;
             _hud.SetHint(_kind == RoomKind.Digraph ? $"Yes! {done.Letter}!" : $"Yes! That's the letter {done.Letter}!");
+            _letterDone[_letterIndex] = true;
             yield return CleanUpLetter(done);
 
-            if (_letterIndex + 1 < _room.Hidden.Count)
+            if (LettersLeft() > 0)
             {
-                _letterIndex++;
                 _failedTraces = 0;
                 _lockArmed = true;
                 BeginExploring();

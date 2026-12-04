@@ -89,9 +89,10 @@ turning slowly behind the menu:
    in the room, each lined up from its own angle (110° to 250° apart). The
    shapes of each letter are placed so they don't clutter the other letter's
    view.
-   1. "Two letters hide in this room! Find the first one." Lock in, **trace**
-      it, then **say it** out loud. It cleans itself up.
-   2. "Now find the second letter!" Lock in, trace, say, clean up.
+   1. "Two letters hide in this room! Find them." The letters can be found
+      in **either order**: whichever one the player lines up first locks in.
+      **Trace** it, then **say it** out loud. It cleans itself up.
+   2. "Now find the other letter!" Lock in, trace, say, clean up.
    3. "S and H make one sound together, like in "ship". Say it!" The player
       **says the digraph's sound**, and the room is cleared.
    - Digraphs: SH, CH, TH, WH, PH, CK, NG (`IsoDigraphs`, with the sounds and
