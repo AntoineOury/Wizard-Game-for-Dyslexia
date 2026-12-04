@@ -1,15 +1,14 @@
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace OtherwiseLabs.IsoPuzzle
 {
     /// <summary>
-    /// The Iso Puzzle's screen layer, built in code so the scene needs no
-    /// prefabs: hearts (top left), rooms cleared (top right), the hint line
-    /// (bottom), viewfinder corners that warm up as the view nears the letter
-    /// and turn gold as it locks in, the tracing layer, a colour wash for hits and heals,
-    /// the loot banner, and the title and game-over cards.
+    /// The Iso Puzzle's in-game screen layer, built in code so the scene needs
+    /// no prefabs: the pause button and hearts (top left), rooms cleared (top
+    /// right), the hint line (bottom), "Turn again" while tracing, the ink
+    /// layer, a colour wash for hits and heals, and the pause and game-over
+    /// pop-ups.
     /// </summary>
     public class IsoHud : MonoBehaviour
     {
@@ -17,50 +16,37 @@ namespace OtherwiseLabs.IsoPuzzle
 
         static readonly Color HeartFull = new Color(0.9f, 0.22f, 0.3f);
         static readonly Color HeartEmpty = new Color(0.25f, 0.22f, 0.28f, 0.35f);
-        static readonly Color Ink = new Color(0.17f, 0.15f, 0.28f);
-        static readonly Color Gold = new Color(1f, 0.78f, 0.25f);
+        const float HeartsX = 170f;   // right of the pause button
+        const float TopY = -60f;
 
         public RectTransform CanvasRect { get; private set; }
         public Button RetakeButton { get; private set; }
-        public Button PlayButton { get; private set; }
+        public Button PauseButton { get; private set; }
+        public Button SaveExitButton { get; private set; }
+        public Button QuitButton { get; private set; }
+        public Button ResumeButton { get; private set; }
         public Button AgainButton { get; private set; }
+        public Button MenuButton { get; private set; }
 
         /// <summary>Parent for ink and guide dots, laid over the live view, same rect as the screen.</summary>
         public RectTransform TraceLayer { get; private set; }
 
-        Font _font;
-        Sprite _heart, _circle;
+        Sprite _heart;
         Image[] _hearts;
         Text _score, _hint, _gameOverText;
         Image _flash;
         float _flashAlpha;
         Color _flashColor;
-        Image[] _corners;
-        GameObject _traceRoot, _titleCard, _gameOverCard;
+        GameObject _traceRoot, _pauseCard, _gameOverCard;
         float _shake;
         RectTransform _heartRow;
 
+        public bool IsPauseOpen => _pauseCard.activeSelf;
+
         public static IsoHud Create(Transform parent)
         {
-            if (EventSystem.current == null && FindObjectOfType<EventSystem>() == null)
-            {
-                var events = new GameObject("EventSystem");
-                events.AddComponent<EventSystem>();
-                events.AddComponent<StandaloneInputModule>();
-            }
-
-            var go = new GameObject("Iso HUD");
-            go.transform.SetParent(parent, false);
-            var canvas = go.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 10;
-            var scaler = go.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1600f, 900f);
-            scaler.matchWidthOrHeight = 0.5f;
-            go.AddComponent<GraphicRaycaster>();
-
-            var hud = go.AddComponent<IsoHud>();
+            RectTransform canvas = IsoUI.CreateCanvas("Iso HUD", parent, 10);
+            var hud = canvas.gameObject.AddComponent<IsoHud>();
             hud.Build();
             return hud;
         }
@@ -68,37 +54,37 @@ namespace OtherwiseLabs.IsoPuzzle
         void Build()
         {
             CanvasRect = (RectTransform)transform;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _heart = MakeHeartSprite();
-            _circle = MakeCircleSprite();
 
-            // Tracing layer (under the HUD chrome), drawn straight over the live view.
+            // Ink layer (under the HUD chrome), drawn straight over the live view.
             _traceRoot = new GameObject("Trace Layer");
             _traceRoot.transform.SetParent(transform, false);
             TraceLayer = _traceRoot.AddComponent<RectTransform>();
-            Stretch(TraceLayer);
+            IsoUI.Stretch(TraceLayer);
             _traceRoot.SetActive(false);
 
-            // Viewfinder corners.
-            _corners = new Image[8];
-            for (int c = 0; c < 4; c++)
+            // Pause button, top-left corner.
+            var pause = IsoUI.Panel(transform, "Pause Button", IsoUI.ButtonColor);
+            pause.GetComponent<Image>().sprite = IsoUI.Circle;
+            pause.anchorMin = pause.anchorMax = new Vector2(0f, 1f);
+            pause.pivot = new Vector2(0.5f, 0.5f);
+            pause.anchoredPosition = new Vector2(80f, TopY - 33f);
+            pause.sizeDelta = new Vector2(88f, 88f);
+            PauseButton = pause.gameObject.AddComponent<Button>();
+            for (int bar = 0; bar < 2; bar++)
             {
-                Vector2 anchor = new Vector2(c % 2, c / 2);
-                for (int arm = 0; arm < 2; arm++)
-                {
-                    var rt = Panel(transform, "Corner", Color.white);
-                    rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
-                    rt.anchoredPosition = new Vector2(anchor.x == 0 ? 40 : -40, anchor.y == 0 ? 40 : -40);
-                    rt.sizeDelta = arm == 0 ? new Vector2(110f, 10f) : new Vector2(10f, 110f);
-                    _corners[c * 2 + arm] = rt.GetComponent<Image>();
-                }
+                var b = IsoUI.Panel(pause, "Bar", Color.white);
+                b.GetComponent<Image>().raycastTarget = false;
+                b.anchorMin = b.anchorMax = b.pivot = new Vector2(0.5f, 0.5f);
+                b.anchoredPosition = new Vector2(bar == 0 ? -11f : 11f, 0f);
+                b.sizeDelta = new Vector2(12f, 38f);
             }
 
             // Hearts.
             _heartRow = new GameObject("Hearts").AddComponent<RectTransform>();
             _heartRow.SetParent(transform, false);
             _heartRow.anchorMin = _heartRow.anchorMax = _heartRow.pivot = new Vector2(0f, 1f);
-            _heartRow.anchoredPosition = new Vector2(70f, -70f);
+            _heartRow.anchoredPosition = new Vector2(HeartsX, TopY);
             _heartRow.sizeDelta = new Vector2(300f, 80f);
             _hearts = new Image[MaxHearts];
             for (int i = 0; i < MaxHearts; i++)
@@ -115,58 +101,63 @@ namespace OtherwiseLabs.IsoPuzzle
             }
 
             // Score.
-            _score = Label(transform, "Score", "", 40, TextAnchor.UpperRight, Ink);
+            _score = IsoUI.Label(transform, "Score", "", 40, TextAnchor.UpperRight, IsoUI.Ink);
             var srt = _score.rectTransform;
             srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(1f, 1f);
-            srt.anchoredPosition = new Vector2(-70f, -70f);
+            srt.anchoredPosition = new Vector2(-70f, TopY - 10f);
             srt.sizeDelta = new Vector2(600f, 70f);
 
             // Hint line.
-            var hintBack = Panel(transform, "Hint", new Color(1f, 1f, 1f, 0.82f));
+            var hintBack = IsoUI.Panel(transform, "Hint", new Color(1f, 1f, 1f, 0.82f));
+            hintBack.GetComponent<Image>().raycastTarget = false;
             hintBack.anchorMin = hintBack.anchorMax = hintBack.pivot = new Vector2(0.5f, 0f);
             hintBack.anchoredPosition = new Vector2(0f, 60f);
             hintBack.sizeDelta = new Vector2(1100f, 76f);
-            _hint = Label(hintBack, "Text", "", 32, TextAnchor.MiddleCenter, Ink);
-            Stretch(_hint.rectTransform);
+            _hint = IsoUI.Label(hintBack, "Text", "", 32, TextAnchor.MiddleCenter, IsoUI.Ink);
+            IsoUI.Stretch(_hint.rectTransform);
 
-            // Retake button (only while tracing).
-            RetakeButton = PillButton(transform, "Turn again", new Vector2(1f, 0f), new Vector2(-180f, 70f));
+            // "Turn again" (only while tracing).
+            RetakeButton = IsoUI.PillButton(transform, "Turn again", new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(-180f, 70f));
             RetakeButton.gameObject.SetActive(false);
 
-            // Flash.
-            var flash = Panel(transform, "Flash", new Color(1f, 1f, 1f, 0f));
-            Stretch(flash);
+            // Colour wash for hits and heals.
+            var flash = IsoUI.Panel(transform, "Wash", new Color(1f, 1f, 1f, 0f));
+            IsoUI.Stretch(flash);
             _flash = flash.GetComponent<Image>();
             _flash.raycastTarget = false;
 
-            // Title card.
-            _titleCard = Card("Title", out RectTransform titleBody);
-            Label(titleBody, "Heading", "Iso Puzzle", 76, TextAnchor.UpperCenter, Ink, new Vector2(0f, -40f), new Vector2(900f, 110f));
-            Label(titleBody, "Body",
-                  "Every room hides one letter.\n\nDrag to turn the room. When the shapes line up into a letter, the view locks in. Then trace the letter right over the shapes.\n\nA wrong trace costs a heart. Clearing a room sometimes drops a potion: tap it to get a heart back. Potions can't be saved for later.",
-                  30, TextAnchor.UpperCenter, Ink, new Vector2(0f, -160f), new Vector2(820f, 330f));
-            PlayButton = PillButton(titleBody, "Play", new Vector2(0.5f, 0f), new Vector2(0f, 70f));
+            // Pause pop-up.
+            _pauseCard = IsoUI.Card(transform, "Pause", new Vector2(720f, 600f), out RectTransform pauseBody);
+            IsoUI.Label(pauseBody, "Heading", "Paused", 64, TextAnchor.UpperCenter, IsoUI.Ink, new Vector2(0f, -45f), new Vector2(600f, 90f));
+            var bottomCentre = new Vector2(0.5f, 0f);
+            SaveExitButton = IsoUI.PillButton(pauseBody, "Save & exit", bottomCentre, bottomCentre, new Vector2(0f, 330f), new Vector2(420f, 96f));
+            QuitButton = IsoUI.PillButton(pauseBody, "Quit", bottomCentre, bottomCentre, new Vector2(0f, 200f), new Vector2(420f, 96f));
+            ResumeButton = IsoUI.PillButton(pauseBody, "Cancel", bottomCentre, bottomCentre, new Vector2(0f, 60f), new Vector2(420f, 96f));
+            ResumeButton.GetComponent<Image>().color = new Color(0.55f, 0.52f, 0.62f, 0.95f);
+            _pauseCard.SetActive(false);
 
-            // Game over card.
-            _gameOverCard = Card("Game Over", out RectTransform overBody);
-            Label(overBody, "Heading", "Out of hearts", 64, TextAnchor.UpperCenter, Ink, new Vector2(0f, -50f), new Vector2(900f, 100f));
-            _gameOverText = Label(overBody, "Body", "", 36, TextAnchor.UpperCenter, Ink, new Vector2(0f, -190f), new Vector2(820f, 200f));
-            AgainButton = PillButton(overBody, "Play again", new Vector2(0.5f, 0f), new Vector2(0f, 70f));
+            // Game-over pop-up.
+            _gameOverCard = IsoUI.Card(transform, "Game Over", new Vector2(960f, 620f), out RectTransform overBody);
+            IsoUI.Label(overBody, "Heading", "Out of hearts", 64, TextAnchor.UpperCenter, IsoUI.Ink, new Vector2(0f, -50f), new Vector2(900f, 100f));
+            _gameOverText = IsoUI.Label(overBody, "Body", "", 36, TextAnchor.UpperCenter, IsoUI.Ink, new Vector2(0f, -190f), new Vector2(820f, 200f));
+            AgainButton = IsoUI.PillButton(overBody, "Play again", bottomCentre, bottomCentre, new Vector2(-190f, 70f));
+            MenuButton = IsoUI.PillButton(overBody, "Main menu", bottomCentre, bottomCentre, new Vector2(190f, 70f));
             _gameOverCard.SetActive(false);
         }
 
+        // Unscaled time: the hearts shake and colour wash must not freeze with the game.
         void Update()
         {
             if (_flashAlpha > 0f)
             {
-                _flashAlpha = Mathf.Max(0f, _flashAlpha - Time.deltaTime * 2.2f);
+                _flashAlpha = Mathf.Max(0f, _flashAlpha - Time.unscaledDeltaTime * 2.2f);
                 _flash.color = new Color(_flashColor.r, _flashColor.g, _flashColor.b, _flashAlpha);
             }
             if (_shake > 0f)
             {
-                _shake = Mathf.Max(0f, _shake - Time.deltaTime);
-                float offset = Mathf.Sin(Time.time * 70f) * 14f * (_shake / 0.4f);
-                _heartRow.anchoredPosition = new Vector2(70f + offset, -70f);
+                _shake = Mathf.Max(0f, _shake - Time.unscaledDeltaTime);
+                float offset = Mathf.Sin(Time.unscaledTime * 70f) * 14f * (_shake / 0.4f);
+                _heartRow.anchoredPosition = new Vector2(HeartsX + offset, TopY);
             }
         }
 
@@ -190,17 +181,6 @@ namespace OtherwiseLabs.IsoPuzzle
             _hint.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(text));
         }
 
-        /// <summary>0 = far from the letter's view, 1 = lined up.</summary>
-        public void SetAlignment(float closeness, bool aligned, bool visible)
-        {
-            Color c = aligned ? Gold : Color.Lerp(new Color(1f, 1f, 1f, 0.25f), new Color(1f, 0.92f, 0.7f, 0.9f), closeness);
-            foreach (Image corner in _corners)
-            {
-                corner.enabled = visible;
-                corner.color = c;
-            }
-        }
-
         public void Flash(Color color, float strength = 1f)
         {
             _flashColor = color;
@@ -221,12 +201,12 @@ namespace OtherwiseLabs.IsoPuzzle
                 Destroy(TraceLayer.GetChild(i).gameObject);
         }
 
-        /// <summary>A dot on the trace layer at a viewport position (0..1).</summary>
+        /// <summary>A dot on the ink layer at a viewport position (0..1).</summary>
         public void Dot(Vector2 viewport, float size, Color color)
         {
             var img = new GameObject("Dot").AddComponent<Image>();
             img.transform.SetParent(TraceLayer, false);
-            img.sprite = _circle;
+            img.sprite = IsoUI.Circle;
             img.color = color;
             img.raycastTarget = false;
             var rt = img.rectTransform;
@@ -235,7 +215,7 @@ namespace OtherwiseLabs.IsoPuzzle
             rt.sizeDelta = new Vector2(size, size);
         }
 
-        public void ShowTitle(bool show) => _titleCard.SetActive(show);
+        public void ShowPause(bool show) => _pauseCard.SetActive(show);
 
         public void ShowGameOver(int roomsCleared, int best)
         {
@@ -249,82 +229,17 @@ namespace OtherwiseLabs.IsoPuzzle
 
         public void SetPlayingChrome(bool retakeVisible) => RetakeButton.gameObject.SetActive(retakeVisible);
 
+        public void SetPauseAvailable(bool available) => PauseButton.gameObject.SetActive(available);
+
         /// <summary>Viewport position (0..1) of the heart row, where a loot potion flies to.</summary>
         public Vector2 HeartsViewport
         {
             get
             {
                 Vector2 size = CanvasRect.rect.size;
-                Vector2 local = new Vector2(70f + 120f, -70f - 33f); // middle of the heart row, from the top-left corner
+                Vector2 local = new Vector2(HeartsX + 120f, TopY - 33f); // middle of the heart row, from the top-left corner
                 return new Vector2(local.x / Mathf.Max(1f, size.x), 1f + local.y / Mathf.Max(1f, size.y));
             }
-        }
-
-        // ------------------------------------------------------------------
-        // Builders
-        // ------------------------------------------------------------------
-
-        GameObject Card(string name, out RectTransform body)
-        {
-            var dim = Panel(transform, name, new Color(0.1f, 0.08f, 0.16f, 0.55f));
-            Stretch(dim);
-            body = Panel(dim, "Card", new Color(1f, 0.98f, 0.94f, 0.97f));
-            body.anchorMin = body.anchorMax = body.pivot = new Vector2(0.5f, 0.5f);
-            body.sizeDelta = new Vector2(960f, 680f);
-            return dim.gameObject;
-        }
-
-        Button PillButton(Transform parent, string label, Vector2 anchor, Vector2 position)
-        {
-            var rt = Panel(parent, label + " Button", new Color(0.24f, 0.2f, 0.4f, 0.95f));
-            rt.anchorMin = rt.anchorMax = anchor;
-            rt.pivot = new Vector2(0.5f, 0f);
-            rt.anchoredPosition = position;
-            rt.sizeDelta = new Vector2(320f, 96f);
-            var button = rt.gameObject.AddComponent<Button>();
-            Text text = Label(rt, "Label", label, 38, TextAnchor.MiddleCenter, Color.white);
-            Stretch(text.rectTransform);
-            return button;
-        }
-
-        RectTransform Panel(Transform parent, string name, Color color)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>();
-            img.color = color;
-            return img.rectTransform;
-        }
-
-        Text Label(Transform parent, string name, string value, int size, TextAnchor align, Color color,
-                   Vector2? position = null, Vector2? box = null)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            var text = go.AddComponent<Text>();
-            text.font = _font;
-            text.text = value;
-            text.fontSize = size;
-            text.alignment = align;
-            text.color = color;
-            text.raycastTarget = false;
-            text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            if (position.HasValue)
-            {
-                var rt = text.rectTransform;
-                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 1f);
-                rt.anchoredPosition = position.Value;
-                rt.sizeDelta = box ?? new Vector2(800f, 100f);
-            }
-            return text;
-        }
-
-        static void Stretch(RectTransform rt)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = rt.offsetMax = Vector2.zero;
         }
 
         static Sprite MakeHeartSprite()
@@ -341,24 +256,6 @@ namespace OtherwiseLabs.IsoPuzzle
                 float a = fx * fx + fy * fy - 1f;
                 float v = a * a * a - fx * fx * fy * fy * fy;
                 float alpha = Mathf.Clamp01(-v * 40f + 0.5f);
-                pixels[y * n + x] = new Color32(255, 255, 255, (byte)(alpha * 255));
-            }
-            tex.SetPixels32(pixels);
-            tex.Apply();
-            return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
-        }
-
-        static Sprite MakeCircleSprite()
-        {
-            const int n = 64;
-            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            var pixels = new Color32[n * n];
-            float r = n * 0.5f;
-            for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++)
-            {
-                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(r, r));
-                float alpha = Mathf.Clamp01(r - d);
                 pixels[y * n + x] = new Color32(255, 255, 255, (byte)(alpha * 255));
             }
             tex.SetPixels32(pixels);

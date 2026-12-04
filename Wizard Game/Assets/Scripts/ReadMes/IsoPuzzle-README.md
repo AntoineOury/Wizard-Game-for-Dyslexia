@@ -8,18 +8,50 @@ the player traces the letter right over the shapes.
 
 Lives on its own branch, `thread_iso_puzzle`.
 
+## Main menu
+
+The game starts in its own scene, **`Iso Puzzle Menu`**, with a random room
+turning slowly behind the menu:
+
+- **New Game** starts a fresh run (any saved run is dropped).
+- **Continue** resumes the latest unfinished run. It shows which room you're
+  on and is greyed out when there is nothing to continue.
+- **Settings** has a master **Volume** slider (0 to 100%). It is saved and
+  applied to everything the game plays through `AudioListener.volume`. The
+  game has no sounds yet, so for now there is nothing to hear.
+- **Quit** closes the game. In a browser build a page can't close itself, so
+  it shows "To quit, close this browser tab." instead.
+
+## Saving and pausing
+
+- The run **autosaves** when a room appears, when a heart is lost or won back,
+  and when a room is cleared. A save holds the run seed, the room number,
+  hearts, the current letter and the recent letters. Rooms are generated
+  from (run seed, room number), so Continue rebuilds the exact same room.
+  Mid-room progress like the view angle and ink is not kept; the room starts
+  fresh.
+- The **pause button** (top-left corner, left of the hearts, or Esc) freezes
+  the game and opens a pop-up:
+  - **Save & exit** saves and returns to the main menu. Continue picks it up.
+  - **Quit** returns to the main menu and **abandons** the run, so Continue
+    goes grey.
+  - **Cancel** closes the pop-up and the game carries on exactly as it was.
+- Game over clears the save. The game-over card offers **Play again** or
+  **Main menu**.
+
 ## How a run plays
 
-1. **Title card.** A sample room slowly turns behind it. Press **Play**.
+1. **No intro card.** The game scene drops straight into the first room (or
+   the saved one).
 2. **Turn the room.** Drag left and right to turn it. From room 4 on, drag up
    and down as well, because the letter may hide higher or lower. Arrow keys
    or WASD also work. A quick flick keeps the room spinning for a moment.
-3. **Find the letter.** The viewfinder corners warm up as the view gets close
-   and turn gold once it is close enough to lock.
-4. **Lock in.** Let go (or release the key) while the corners are gold, or
-   let a flick coast through the spot, and the room clicks onto the exact
-   view. A "Trace the letter!" prompt appears. There is no photo, no flash
-   and no button, and a near miss costs nothing.
+3. **Find the letter.** There is no on-screen frame or meter; the shapes
+   themselves are the clue.
+4. **Lock in.** Let go (or release the key) close enough to the letter's
+   view, or let a flick coast through the spot, and the room clicks onto the
+   exact view. A "Trace the letter!" prompt appears. There is no photo, no
+   flash and no button, and a near miss costs nothing.
 5. **Trace** the letter over the shapes on the live view, with a finger or
    the mouse. The grade comes 1.4 s after the last stroke, so letters with
    several strokes have time to finish.
@@ -36,7 +68,8 @@ Lives on its own branch, `thread_iso_puzzle`.
    turned meanwhile. Picked up, it flies into the hearts (+1). Potions can't
    be saved, so with full hearts it fizzles away when tapped.
 7. **Out of hearts:** the game-over card shows rooms cleared and your best run
-   (stored in PlayerPrefs under `IsoPuzzle.BestRooms`). Press **Play again**.
+   (stored in PlayerPrefs under `IsoPuzzle.BestRooms`). Press **Play again**
+   or **Main menu**.
 
 ## How the hidden letter works
 
@@ -68,13 +101,15 @@ Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 
 ## Scene and files
 
-- **Scene:** `Assets/Scenes/Iso Puzzle.unity` holds one GameObject, `Iso Puzzle`,
-  with `IsoPuzzleGame`. The camera, sun light, UI, EventSystem and rooms are
-  all created when play starts. The component also works if dropped into any
-  empty scene.
-- **Build settings:** the scene is added at the end, enabled. To test it on
-  its own in a WebGL build, drag it to the top of the list (or untick the
-  other scenes) for that build.
+- **Scenes:** `Assets/Scenes/Iso Puzzle Menu.unity` (one GameObject with
+  `IsoMainMenu`) and `Assets/Scenes/Iso Puzzle.unity` (one GameObject with
+  `IsoPuzzleGame`). Camera, light, UI, EventSystem and rooms are all created
+  when play starts. Pressing Play in the game scene directly starts a new
+  run, which is handy for testing.
+- **Build settings:** both scenes are at the end of the list, enabled, menu
+  first. Scenes are loaded by name (`IsoLaunch.MenuScene` / `GameScene`), so
+  keep these names. To test the game on its own in a WebGL build, drag
+  `Iso Puzzle Menu` to the top of the list (or untick the other scenes).
 - **Inspector knobs on `IsoPuzzleGame`:** `seed` (0 means a new run every
   time; any other number repeats the same rooms, handy for testing), alignment
   tolerances, `lockInFactor`, `flatRooms`, trace threshold (0.6, same as the
@@ -83,11 +118,14 @@ Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 
 | Script | Job |
 |---|---|
-| `IsoPuzzleGame` | Run flow: hearts, score, lock-in, tracing, potion loot, game over |
+| `IsoMainMenu` | Main menu scene: New Game, Continue, Settings (volume), Quit |
+| `IsoPuzzleGame` | Run flow: hearts, score, lock-in, tracing, potion loot, pause, autosave, game over |
+| `IsoSave` | PlayerPrefs storage: the unfinished run, best score, volume; `IsoLaunch` passes New/Continue between scenes |
+| `IsoUI` | Shared UI builders (canvas, panels, labels, buttons, cards, slider) |
 | `IsoRoomBuilder` | Builds a room: platform, hidden letter, decoys, palette |
 | `IsoShapes` | ProBuilder shape wrappers and shared URP materials |
 | `IsoOrbitCamera` | Orthographic orbit camera; drag, keys, flick, lock-in easing |
-| `IsoHud` | All UI, built in code (hearts, score, hint, viewfinder corners, ink layer, cards) |
+| `IsoHud` | In-game UI (pause button, hearts, score, hint, ink layer, pause and game-over pop-ups) |
 | `IsoPotion` | The loot potion model, its idle bob and fizzle animation |
 | `IsoPointer` | Browser-accurate pointer position (via `Plugins/WebGL/WebPointer.jslib`) |
 

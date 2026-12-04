@@ -74,6 +74,27 @@ namespace OtherwiseLabs.IsoPuzzle
             new Palette("#F3E3B5", "#FFFBEF", "#E3C27A", "#B8924A", "#C1440E", "#2A6F97", "#6B9080"),
         };
 
+        /// <summary>The soft sun and ambient light every Iso Puzzle scene uses.</summary>
+        public static Light CreateSun(Transform parent)
+        {
+            var go = new GameObject("Iso Sun");
+            go.transform.SetParent(parent, false);
+            go.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
+            var sun = go.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.15f;
+            sun.color = new Color(1f, 0.97f, 0.92f);
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.55f;
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.78f, 0.8f, 0.9f);
+            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.6f, 0.66f);
+            RenderSettings.ambientGroundColor = new Color(0.4f, 0.36f, 0.4f);
+            RenderSettings.fog = false;
+            return sun;
+        }
+
         public static IsoRoom Build(IsoRoomRecipe recipe, System.Random rng, Transform parent)
         {
             Palette palette = Palettes[rng.Next(Palettes.Length)];

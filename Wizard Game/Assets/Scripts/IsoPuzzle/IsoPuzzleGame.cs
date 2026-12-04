@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using OtherwiseLabs.CreatureGame;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace OtherwiseLabs.IsoPuzzle
 {
@@ -19,15 +20,20 @@ namespace OtherwiseLabs.IsoPuzzle
     /// the spot (no inventory, so with full hearts it fizzles). Out of hearts
     /// ends the run; the score is how many rooms were cleared.
     ///
+    /// The run starts straight away (new, or the saved run when the menu
+    /// asked to Continue). The run autosaves at each room, heart change and
+    /// clear; the pause button offers Save &amp; exit (back to the menu, run
+    /// kept) or Quit (back to the menu, run abandoned).
+    ///
     /// Everything (camera, light, UI, rooms) is created at run time, so the
     /// scene only needs one GameObject with this component.
     /// </summary>
     public class IsoPuzzleGame : MonoBehaviour
     {
-        enum State { Title, Exploring, LockingIn, Tracing, Cleared, Loot, Transition, GameOver }
+        enum State { Starting, Exploring, LockingIn, Tracing, Cleared, Loot, Transition, GameOver }
 
         [Header("Run")]
-        [Tooltip("Fixed seed for repeatable runs while testing; 0 = a new run every time.")]
+        [Tooltip("Fixed seed for repeatable new runs while testing; 0 = a new run every time.")]
         public int seed = 0;
 
         [Header("Alignment")]
@@ -54,13 +60,16 @@ namespace OtherwiseLabs.IsoPuzzle
 
         static readonly Color InkColor = new Color(0.12f, 0.1f, 0.3f, 0.95f);
         static readonly Color GuideColor = new Color(0.45f, 0.7f, 1f, 0.9f);
-        const string BestKey = "IsoPuzzle.BestRooms";
 
         State _state;
-        System.Random _rng;
+        System.Random _rng;            // the current room's random stream
+        int _runSeed;
+        char _resumeLetter;            // set when continuing a saved run mid-room
+        bool _paused;
+        bool _roomInProgress;          // the current room is built and not yet cleared
+        bool _inputBeforePause;
         IsoOrbitCamera _orbit;
         IsoHud _hud;
-        Light _sun;
         IsoRoom _room;
         int _hearts;
         int _roomsCleared;
@@ -80,66 +89,119 @@ namespace OtherwiseLabs.IsoPuzzle
 
         void Start()
         {
+            Time.timeScale = 1f;
+            IsoSave.ApplySettings();
+
             _orbit = IsoOrbitCamera.Create();
             _orbit.Tapped += OnTapped;
+            _orbit.Camera.backgroundColor = new Color(0.93f, 0.9f, 0.95f);
 
             CreateLight();
             _hud = IsoHud.Create(transform);
             _hud.RetakeButton.onClick.AddListener(OnRetakePressed);
-            _hud.PlayButton.onClick.AddListener(StartRun);
-            _hud.AgainButton.onClick.AddListener(StartRun);
-
-            // A slowly turning sample room behind the title card.
-            _rng = new System.Random(seed != 0 ? seed : System.Environment.TickCount);
-            _room = BuildRoom();
-            _orbit.SetView(_room.TargetYaw + 120f, IsoOrbitCamera.DefaultPitch);
-            _orbit.Camera.backgroundColor = _room.Background;
-
-            _hearts = IsoHud.MaxHearts;
-            _hud.SetHearts(_hearts);
-            _hud.SetScore(0);
+            _hud.PauseButton.onClick.AddListener(Pause);
+            _hud.ResumeButton.onClick.AddListener(Resume);
+            _hud.SaveExitButton.onClick.AddListener(SaveAndExit);
+            _hud.QuitButton.onClick.AddListener(QuitRun);
+            _hud.AgainButton.onClick.AddListener(NewRun);
+            _hud.MenuButton.onClick.AddListener(() => SceneManager.LoadScene(IsoLaunch.MenuScene));
             _hud.SetHint("");
             _hud.SetPlayingChrome(false);
-            _hud.SetAlignment(0f, false, false);
-            _hud.ShowTitle(true);
-            _state = State.Title;
+
+            // No title card: straight into the run the menu asked for.
+            IsoRunSave saved = IsoLaunch.ContinueRun ? IsoSave.LoadRun() : null;
+            IsoLaunch.ContinueRun = false;
+            if (saved != null && saved.hearts > 0) ContinueRun(saved);
+            else NewRun();
         }
 
-        void CreateLight()
-        {
-            var go = new GameObject("Iso Sun");
-            go.transform.SetParent(transform, false);
-            go.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
-            _sun = go.AddComponent<Light>();
-            _sun.type = LightType.Directional;
-            _sun.intensity = 1.15f;
-            _sun.color = new Color(1f, 0.97f, 0.92f);
-            _sun.shadows = LightShadows.Soft;
-            _sun.shadowStrength = 0.55f;
-
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.78f, 0.8f, 0.9f);
-            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.6f, 0.66f);
-            RenderSettings.ambientGroundColor = new Color(0.4f, 0.36f, 0.4f);
-            RenderSettings.fog = false;
-        }
+        void CreateLight() => IsoRoomBuilder.CreateSun(transform);
 
         // ------------------------------------------------------------------
         // Run flow
         // ------------------------------------------------------------------
 
-        void StartRun()
+        void NewRun()
         {
-            if (_state != State.Title && _state != State.GameOver) return;
-            _hud.ShowTitle(false);
+            if (_state != State.Starting && _state != State.GameOver) return;
             _hud.HideGameOver();
+            _hud.SetPauseAvailable(true);
             _hearts = IsoHud.MaxHearts;
             _roomsCleared = 0;
             _recentLetters.Clear();
+            _resumeLetter = '\0';
+            _runSeed = seed != 0 ? seed : new System.Random().Next(1, int.MaxValue);
             _hud.SetHearts(_hearts);
             _hud.SetScore(0);
-            _rng = new System.Random(seed != 0 ? seed : System.Environment.TickCount);
             StartCoroutine(SwapRoom());
+        }
+
+        void ContinueRun(IsoRunSave saved)
+        {
+            _runSeed = saved.runSeed;
+            _roomsCleared = saved.roomsCleared;
+            _hearts = Mathf.Clamp(saved.hearts, 1, IsoHud.MaxHearts);
+            _recentLetters.Clear();
+            foreach (char c in saved.recentLetters ?? "") _recentLetters.Enqueue(c);
+            _resumeLetter = string.IsNullOrEmpty(saved.currentLetter) ? '\0' : saved.currentLetter[0];
+            _hud.SetHearts(_hearts);
+            _hud.SetScore(_roomsCleared);
+            StartCoroutine(SwapRoom());
+        }
+
+        /// <summary>Autosave: everything needed to rebuild this point of the run.</summary>
+        void SaveRun(bool roomInProgress)
+        {
+            if (_hearts <= 0) { IsoSave.ClearRun(); return; }
+            IsoSave.SaveRun(new IsoRunSave
+            {
+                runSeed = _runSeed,
+                roomsCleared = _roomsCleared,
+                hearts = _hearts,
+                recentLetters = new string(_recentLetters.ToArray()),
+                currentLetter = roomInProgress && _room != null ? _room.Letter.ToString() : "",
+            });
+        }
+
+        // ------------------------------------------------------------------
+        // Pause
+        // ------------------------------------------------------------------
+
+        void Pause()
+        {
+            if (_paused || _state == State.GameOver) return;
+            _paused = true;
+            _inputBeforePause = _orbit.InputEnabled;
+            _orbit.InputEnabled = false;
+            _orbit.CancelPress();
+            _stroking = false;
+            Time.timeScale = 0f;
+            _hud.ShowPause(true);
+        }
+
+        /// <summary>Cancel: close the pop-up and carry on exactly where the game was.</summary>
+        void Resume()
+        {
+            if (!_paused) return;
+            _paused = false;
+            _hud.ShowPause(false);
+            Time.timeScale = 1f;
+            _orbit.InputEnabled = _inputBeforePause;
+        }
+
+        void SaveAndExit()
+        {
+            // Mid-room saves bring the same room back; after a clear, the next one.
+            SaveRun(_roomInProgress);
+            Time.timeScale = 1f;
+            SceneManager.LoadScene(IsoLaunch.MenuScene);
+        }
+
+        void QuitRun()
+        {
+            IsoSave.ClearRun();
+            Time.timeScale = 1f;
+            SceneManager.LoadScene(IsoLaunch.MenuScene);
         }
 
         IEnumerator SwapRoom()
@@ -147,7 +209,6 @@ namespace OtherwiseLabs.IsoPuzzle
             _state = State.Transition;
             _orbit.InputEnabled = false;
             _hud.SetPlayingChrome(false);
-            _hud.SetAlignment(0f, false, false);
             _hud.ShowTracing(false);
             _hud.SetHint("");
 
@@ -168,6 +229,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _room = BuildRoom();
             _failedTraces = 0;
             _lockArmed = true;
+            _roomInProgress = true;
+            SaveRun(true);
 
             // Start well away from the answer.
             float offset = Mathf.Lerp(80f, 170f, (float)_rng.NextDouble()) * (_rng.NextDouble() < 0.5 ? -1f : 1f);
@@ -193,16 +256,26 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = true;
             _hud.SetHint(_roomsCleared == 0
                 ? "Drag to turn the room. Find the letter hiding in the shapes!"
-                : (_orbit.PitchLocked ? "A new room. Find its letter!" : "A new room. Drag up and down too, this letter may hide above or below."));
+                : (_orbit.PitchLocked ? "Find this room's letter!" : "Drag up and down too, this letter may hide above or below."));
         }
 
         IsoRoom BuildRoom()
         {
+            // Every room has its own random streams derived from the run seed
+            // and room number, so a saved run rebuilds the very same room.
+            int roomSeed = unchecked(_runSeed * 486187739 + (_roomsCleared + 1) * 16777619);
+            _rng = new System.Random(roomSeed);
+            var letterRng = new System.Random(unchecked(roomSeed ^ 0x5bd1e995));
+
+            char letter;
+            if (_resumeLetter != '\0') { letter = _resumeLetter; _resumeLetter = '\0'; }
+            else letter = PickLetter(letterRng);
+
             bool flat = _roomsCleared < flatRooms;
             _orbit.PitchLocked = flat;
             var recipe = new IsoRoomRecipe
             {
-                Letter = PickLetter(),
+                Letter = letter,
                 TargetYaw = (float)_rng.NextDouble() * 360f,
                 TargetPitch = flat ? IsoOrbitCamera.DefaultPitch : Mathf.Lerp(22f, 58f, (float)_rng.NextDouble()),
                 PropCount = Mathf.Min(5 + _roomsCleared * 2, 20),
@@ -210,27 +283,30 @@ namespace OtherwiseLabs.IsoPuzzle
             return IsoRoomBuilder.Build(recipe, _rng, transform);
         }
 
-        char PickLetter()
+        char PickLetter(System.Random rng)
         {
             for (int tries = 0; tries < 30; tries++)
             {
-                char letter = (char)('A' + _rng.Next(26));
+                char letter = (char)('A' + rng.Next(26));
                 if (_recentLetters.Contains(letter)) continue;
                 _recentLetters.Enqueue(letter);
                 while (_recentLetters.Count > 8) _recentLetters.Dequeue();
                 return letter;
             }
-            return (char)('A' + _rng.Next(26));
+            return (char)('A' + rng.Next(26));
         }
 
         void Update()
         {
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (_paused) Resume();
+                else Pause();
+            }
+            if (_paused) return;
+
             switch (_state)
             {
-                case State.Title:
-                    // Idle spin behind the title card.
-                    _orbit.SetView(_orbit.Yaw + Time.deltaTime * 12f, IsoOrbitCamera.DefaultPitch);
-                    break;
                 case State.Exploring:
                     UpdateExploring();
                     break;
@@ -245,8 +321,6 @@ namespace OtherwiseLabs.IsoPuzzle
         void UpdateExploring()
         {
             float error = _orbit.AngleTo(_room.TargetYaw, _room.TargetPitch);
-            float closeness = Mathf.Clamp01(1f - error / 35f);
-            _hud.SetAlignment(closeness, error <= LockRadius, true);
 
             if (!_lockArmed)
             {
@@ -268,7 +342,6 @@ namespace OtherwiseLabs.IsoPuzzle
             _state = State.LockingIn;
             _orbit.InputEnabled = false;
             _orbit.CancelPress();
-            _hud.SetAlignment(1f, true, true);
             _hud.SetHint("It lines up!");
             _orbit.EaseTo(_room.TargetYaw, _room.TargetPitch, 0.3f, () => StartCoroutine(BeginTracing()));
         }
@@ -285,7 +358,6 @@ namespace OtherwiseLabs.IsoPuzzle
             _unitPerViewport = new Vector2(viewHeight * cam.aspect / _room.LetterHeight, viewHeight / _room.LetterHeight);
 
             _hud.ShowTracing(true);
-            _hud.SetAlignment(1f, true, true);
             _hud.SetPlayingChrome(true);
             _hud.SetHint("Trace the letter!");
             if (_failedTraces > 0) ShowGuide();
@@ -385,8 +457,9 @@ namespace OtherwiseLabs.IsoPuzzle
             _roomsCleared++;
             _hud.SetScore(_roomsCleared);
             _hud.SetPlayingChrome(false);
-            _hud.SetAlignment(0f, false, false);
             _hud.SetHint($"Yes! That's the letter {_room.Letter}!");
+            _roomInProgress = false;
+            SaveRun(false);
             yield return new WaitForSeconds(1.1f);
             _hud.ShowTracing(false);
 
@@ -486,6 +559,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _loot = null;
             _hearts = Mathf.Min(IsoHud.MaxHearts, _hearts + 1);
             _hud.SetHearts(_hearts);
+            SaveRun(_roomInProgress);
             _hud.Flash(new Color(1f, 0.55f, 0.7f), 0.45f);
             _hud.SetHint("Glug! One heart back.");
             yield return new WaitForSeconds(0.8f);
@@ -505,6 +579,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.SetHearts(_hearts);
             _hud.ShakeHearts();
             _hud.Flash(new Color(0.9f, 0.2f, 0.25f), 0.35f);
+            SaveRun(_roomInProgress);
             if (_hearts == 0) StartCoroutine(GameOver());
         }
 
@@ -513,15 +588,17 @@ namespace OtherwiseLabs.IsoPuzzle
             _state = State.GameOver;
             _orbit.InputEnabled = false;
             _hud.SetPlayingChrome(false);
-            _hud.SetAlignment(0f, false, false);
-            int best = Mathf.Max(_roomsCleared, PlayerPrefs.GetInt(BestKey, 0));
-            PlayerPrefs.SetInt(BestKey, best);
-            PlayerPrefs.Save();
+            _hud.SetPauseAvailable(false);
+            IsoSave.ClearRun();
+            int best = Mathf.Max(_roomsCleared, IsoSave.Best);
+            IsoSave.Best = best;
             yield return new WaitForSeconds(1.1f);
             _hud.ShowTracing(false);
             _hud.SetHint("");
             _hud.ShowGameOver(_roomsCleared, best);
         }
+
+        void OnDestroy() => Time.timeScale = 1f;
 
     }
 }
