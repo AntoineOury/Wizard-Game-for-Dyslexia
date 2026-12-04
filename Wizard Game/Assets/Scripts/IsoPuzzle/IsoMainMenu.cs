@@ -27,13 +27,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = false;
             IsoRoomBuilder.CreateSun(transform);
             var rng = new System.Random();
-            IsoRoom room = IsoRoomBuilder.Build(new IsoRoomRecipe
-            {
-                Letter = (char)('A' + rng.Next(26)),
-                TargetYaw = (float)rng.NextDouble() * 360f,
-                TargetPitch = IsoOrbitCamera.DefaultPitch,
-                PropCount = 9,
-            }, rng, transform);
+            IsoRoom room = IsoRoomBuilder.Build(IsoRoomRecipe.Single(
+                (char)('A' + rng.Next(26)), (float)rng.NextDouble() * 360f, IsoOrbitCamera.DefaultPitch, 9), rng, transform);
             _orbit.Camera.backgroundColor = room.Background;
             _orbit.SetView(room.TargetYaw + 120f, IsoOrbitCamera.DefaultPitch);
 

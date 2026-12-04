@@ -50,44 +50,68 @@ turning slowly behind the menu:
    themselves are the clue.
 4. **Lock in.** Let go (or release the key) close enough to the letter's
    view, or let a flick coast through the spot, and the room clicks onto the
-   exact view. A "Trace the letter!" prompt appears. There is no photo, no
-   flash and no button, and a near miss costs nothing.
-5. **Trace** the letter over the shapes on the live view, with a finger or
-   the mouse. The grade comes 1.4 s after the last stroke, so letters with
+   exact view. The letter's task starts straight away. There is no button
+   and no way back out (no "Turn again"), and a near miss costs nothing.
+5. **The letter's task** depends on the room (below). A finished letter
+   **cleans itself up**: piece by piece its shapes lift, spin and shrink out
+   of the room. When the room is done, rooms cleared +1, a loot roll
+   (step 6), then the room **refurnishes itself in place**: the leftover
+   shapes tuck away, the island takes the next room's colours, and the new
+   shapes pop in while the view turns gently to a new start. Nothing zooms
+   out.
+
+   **Trace rooms.** "Trace the letter!" Trace over the shapes with a finger
+   or the mouse. The grade comes 1.4 s after the last stroke, so letters with
    several strokes have time to finish.
-   - **Pass:** "That's the letter B!" and rooms cleared +1. Then a loot roll
-     (step 6), and the room sinks away while a new random one rises.
-   - **Fail:** "Not quite. Follow the blue dots and try again." (no score or
+   - **Fail:** "Not quite. Follow the blue dots and try again." (no
      percentage shown). You **lose a heart**, the ink clears, and blue guide
      dots show how the letter is formed over the shapes.
-   - **Turn again** goes back to turning the room for free. Turn away from
-     the letter first; it won't lock again until the view has left it.
 
-   **Say-it-out-loud rooms.** From the second room on, about 1 room in 3
-   (`sayRoomChance`, 0.35) asks "Say the letter out loud!" instead of
-   tracing. The microphone listens for every letter, by name ("bee",
-   "double u") or sound ("buh"), through the Creature Game's
-   `VoiceLetterListener`.
-   - **Right letter:** the room is cleared, the same as a correct trace.
-   - **A different letter** (say "dee" for B): "That sounded like "D". Look
-     again and say the letter!" and you lose a heart
-     (`wrongSpokenLetterCostsHeart`).
-   - A status line above the hint shows what the microphone is doing
-     ("Listening...", "Heard ...", or a permission problem).
-   - **Trace instead** (bottom left) switches that room to tracing with no
-     penalty, for when the microphone can't hear. **Turn again** works too.
-   - Speech works in browser builds on Chrome, Edge and Safari (the browser
-     asks for microphone permission) and in the Windows Editor or builds.
-     Where it isn't available (Firefox, the Mac Editor), every room is a
-     tracing room.
+   **Say rooms.** From the second room on, about 1 single-letter room in 3
+   (`sayRoomChance`, 0.35) asks "Say the letter out loud!". The microphone
+   listens for every letter, by name ("bee", "double u") or sound ("buh").
+   - **A different letter** (say "dee" for B): "That sounded like "D"..." and
+     you lose a heart (`wrongSpokenLetterCostsHeart`).
+   - A status line above the hint shows what the microphone is doing.
+   - **Trace instead** (bottom left) switches to tracing with no penalty.
+
+   **Digraph rooms.** These are the slow difficulty ramp. Two letters hide
+   in the room, each lined up from its own angle (110° to 250° apart). The
+   shapes of each letter are placed so they don't clutter the other letter's
+   view.
+   1. "Two letters hide in this room! Find the first one." Lock in, **trace**
+      it, then **say it** out loud. It cleans itself up.
+   2. "Now find the second letter!" Lock in, trace, say, clean up.
+   3. "S and H make one sound together, like in "ship". Say it!" The player
+      **says the digraph's sound**, and the room is cleared.
+   - Digraphs: SH, CH, TH, WH, PH, CK, NG (`IsoDigraphs`, with the sounds and
+     the words a recognizer might write down for them).
+   - **When they appear:** from room `digraphStartRoom` (6) on, with a chance
+     that ramps from 30% to 60% over the next 10 rooms. A digraph is only
+     picked once the player has **traced and said both of its letters
+     correctly** before. That progress is kept across runs (`IsoProgress`,
+     PlayerPrefs) because it is learning, not run progress. To get there
+     sooner, single-letter rooms lean toward digraph letters the player
+     doesn't know yet (`digraphLetterBias`, 40%).
+   - Speech is unreliable on bare sounds, so a wrong digraph sound never
+     costs a heart; the hint just teaches it again. **Skip** (bottom left)
+     moves past a saying step with no penalty. Skipping the digraph sound
+     shows it ("S and H say "sh"...") and clears the room.
+   - Without speech, digraph rooms are trace, trace, and then the sound is
+     shown for 3 seconds.
+
+   Speech works in browser builds on Chrome, Edge and Safari (the browser
+   asks for microphone permission) and on Windows. Where it isn't available
+   (Firefox, the Mac Editor), say rooms become trace rooms, and "known"
+   letters only need tracing.
 6. **Potion loot (balanced).** After a cleared room a health potion may drop,
    but **never when hearts are full** and **never in two rooms in a row**.
    One heart down: 30% (`potionChanceOneHeartDown`). Two hearts down: 55%
    (`potionChanceTwoHeartsDown`). The last drop is part of the save, so
-   Continue can't get around the rule. On a drop, the letter's pieces shrink
-   away, the potion falls onto the floor where the letter was, and the game
-   waits for the player to **tap/click it**. The room can still be turned
-   meanwhile. Picked up, it flies into the hearts (+1).
+   Continue can't get around the rule. On a drop, the potion falls onto the
+   floor where the letter was, and the game waits for the player to
+   **tap/click it**. The room can still be turned meanwhile. Picked up, it
+   flies into the hearts (+1).
 7. **Out of hearts:** the game-over card shows rooms cleared and your best run
    (stored in PlayerPrefs under `IsoPuzzle.BestRooms`). Press **Play again**
    or **Main menu**.
@@ -105,7 +129,9 @@ from the camera does not move it on screen at all. `IsoRoomBuilder`:
    kept inside the room volume. From the target angle the pieces line up
    into the letter. From anywhere else they look like a scattered sculpture.
 4. Adds decoy props (pillars, stairs, arches, cubes, tori, cones, balls), but
-   only where they don't cover the letter's outline from the target view.
+   only where they don't cover any letter's outline from that letter's view.
+5. In a digraph room, each piece's depth is picked (among a few tries) so it
+   also stays out of the OTHER letter's outline from the other view.
 
 Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 (`IsoShapes` wraps the calls). No prefabs or authored meshes are needed.
@@ -141,10 +167,12 @@ Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 | Script | Job |
 |---|---|
 | `IsoMainMenu` | Main menu scene: New Game, Continue, Settings (volume), Quit |
-| `IsoPuzzleGame` | Run flow: hearts, score, lock-in, tracing or saying the letter, potion loot, pause, autosave, game over |
-| `IsoSave` | PlayerPrefs storage: the unfinished run, best score, volume; `IsoLaunch` passes New/Continue between scenes |
+| `IsoPuzzleGame` | Run flow: room kinds (trace / say / digraph), lock-in, tracing, speaking, letter clean-up, in-place room change, potion loot, pause, autosave, game over |
+| `IsoSpeech` | Listens for phrases mapped to letters or digraph sounds (browser Web Speech / Windows) |
+| `IsoDigraphs` | The digraph table: letters, sound, example word, accepted spoken forms |
+| `IsoSave` | PlayerPrefs storage: the unfinished run, best score, volume; `IsoProgress` (letters traced/said, across runs); `IsoLaunch` passes New/Continue between scenes |
 | `IsoUI` | Shared UI builders (canvas, panels, labels, buttons, cards, slider) |
-| `IsoRoomBuilder` | Builds a room: platform, hidden letter, decoys, palette |
+| `IsoRoomBuilder` | Builds a room: platform, one or two hidden letters, decoys, palette |
 | `IsoShapes` | ProBuilder shape wrappers and shared URP materials |
 | `IsoOrbitCamera` | Orthographic orbit camera; drag, keys, flick, lock-in easing |
 | `IsoHud` | In-game UI (pause button, hearts, score, hint, ink layer, pause and game-over pop-ups) |
@@ -160,10 +188,10 @@ displays. UI buttons use the normal EventSystem.
 
 ## Known limits / next ideas
 
-- The only links to the rest of the project are two Creature Game helpers:
-  `LetterShapes` (the stroke table) and `VoiceLetterListener` (speech, using
-  `Plugins/WebGL/WebSpeech.jslib`). Copy them into this folder if the games
-  must be fully separate.
+- The only links to the rest of the project are the Creature Game's
+  `LetterShapes` (the stroke table) and `VoiceLetterListener.SpokenFormsFor`
+  (how each letter can be said), plus the shared `WebSpeech.jslib` bridge.
+  Copy them into this folder if the games must be fully separate.
 - Materials use `Shader.Find("Universal Render Pipeline/Lit")`. If shapes come
   out pink in a build, add that shader (and URP/Unlit for the potion) to
   *Project Settings > Graphics > Always Included Shaders*.

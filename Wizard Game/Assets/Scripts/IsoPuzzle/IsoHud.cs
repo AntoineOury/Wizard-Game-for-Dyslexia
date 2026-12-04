@@ -6,7 +6,7 @@ namespace OtherwiseLabs.IsoPuzzle
     /// <summary>
     /// The Iso Puzzle's in-game screen layer, built in code so the scene needs
     /// no prefabs: the pause button and hearts (top left), rooms cleared (top
-    /// right), the hint line (bottom), "Turn again" while tracing, the ink
+    /// right), the hint line (bottom), a helper button while speaking, the ink
     /// layer, a colour wash for hits and heals, and the pause and game-over
     /// pop-ups.
     /// </summary>
@@ -20,8 +20,8 @@ namespace OtherwiseLabs.IsoPuzzle
         const float TopY = -60f;
 
         public RectTransform CanvasRect { get; private set; }
-        public Button RetakeButton { get; private set; }
-        public Button TraceInsteadButton { get; private set; }
+        /// <summary>The one bottom-left helper button ("Trace instead", "Skip"); see SetAltButton.</summary>
+        public Button AltButton { get; private set; }
         public Button PauseButton { get; private set; }
         public Button SaveExitButton { get; private set; }
         public Button QuitButton { get; private set; }
@@ -41,6 +41,7 @@ namespace OtherwiseLabs.IsoPuzzle
         GameObject _traceRoot, _pauseCard, _gameOverCard;
         float _shake;
         RectTransform _heartRow;
+        Text _altLabel;
 
         public bool IsPauseOpen => _pauseCard.activeSelf;
 
@@ -124,14 +125,11 @@ namespace OtherwiseLabs.IsoPuzzle
             sub.anchoredPosition = new Vector2(0f, 146f);
             sub.sizeDelta = new Vector2(1100f, 44f);
 
-            // "Turn again" (only while tracing).
-            RetakeButton = IsoUI.PillButton(transform, "Turn again", new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(-180f, 70f));
-            RetakeButton.gameObject.SetActive(false);
-
-            // "Trace instead" (only in say-it-out-loud rooms): the way out when
-            // the microphone can't hear, with no penalty.
-            TraceInsteadButton = IsoUI.PillButton(transform, "Trace instead", new Vector2(0f, 0f), new Vector2(0.5f, 0f), new Vector2(180f, 70f));
-            TraceInsteadButton.gameObject.SetActive(false);
+            // Helper button, bottom left, only while speaking: the no-penalty
+            // way out when the microphone can't hear.
+            AltButton = IsoUI.PillButton(transform, "Trace instead", new Vector2(0f, 0f), new Vector2(0.5f, 0f), new Vector2(180f, 70f));
+            _altLabel = AltButton.GetComponentInChildren<Text>();
+            AltButton.gameObject.SetActive(false);
 
             // Colour wash for hits and heals.
             var flash = IsoUI.Panel(transform, "Wash", new Color(1f, 1f, 1f, 0f));
@@ -242,10 +240,11 @@ namespace OtherwiseLabs.IsoPuzzle
 
         public void HideGameOver() => _gameOverCard.SetActive(false);
 
-        public void SetPlayingChrome(bool retakeVisible, bool traceInsteadVisible = false)
+        /// <summary>Shows the helper button with this label, or hides it (null).</summary>
+        public void SetAltButton(string label)
         {
-            RetakeButton.gameObject.SetActive(retakeVisible);
-            TraceInsteadButton.gameObject.SetActive(traceInsteadVisible);
+            AltButton.gameObject.SetActive(!string.IsNullOrEmpty(label));
+            if (!string.IsNullOrEmpty(label)) _altLabel.text = label;
         }
 
         public void SetPauseAvailable(bool available) => PauseButton.gameObject.SetActive(available);

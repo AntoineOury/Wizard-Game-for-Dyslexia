@@ -82,6 +82,37 @@ namespace OtherwiseLabs.IsoPuzzle
         public static void ApplySettings() => AudioListener.volume = Volume;
     }
 
+    /// <summary>
+    /// Which letters the player has shown they know, kept across runs (it is
+    /// learning progress, not run progress): traced correctly at least once,
+    /// and said correctly at least once. A digraph only shows up once both of
+    /// its letters are known both ways.
+    /// </summary>
+    public static class IsoProgress
+    {
+        const string TracedKey = "IsoPuzzle.TracedLetters";
+        const string SaidKey = "IsoPuzzle.SaidLetters";
+
+        public static bool HasTraced(char letter) => PlayerPrefs.GetString(TracedKey, "").IndexOf(char.ToUpperInvariant(letter)) >= 0;
+        public static bool HasSaid(char letter) => PlayerPrefs.GetString(SaidKey, "").IndexOf(char.ToUpperInvariant(letter)) >= 0;
+
+        public static void MarkTraced(char letter) => Add(TracedKey, letter);
+        public static void MarkSaid(char letter) => Add(SaidKey, letter);
+
+        /// <summary>Known both ways. Where speech isn't available, tracing alone counts.</summary>
+        public static bool Knows(char letter, bool speechAvailable)
+            => HasTraced(letter) && (!speechAvailable || HasSaid(letter));
+
+        static void Add(string key, char letter)
+        {
+            letter = char.ToUpperInvariant(letter);
+            string known = PlayerPrefs.GetString(key, "");
+            if (known.IndexOf(letter) >= 0) return;
+            PlayerPrefs.SetString(key, known + letter);
+            PlayerPrefs.Save();
+        }
+    }
+
     /// <summary>Hand-off between the menu scene and the game scene.</summary>
     public static class IsoLaunch
     {

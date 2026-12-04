@@ -4,26 +4,61 @@ using UnityEngine;
 
 namespace OtherwiseLabs.IsoPuzzle
 {
-    /// <summary>One generated room: its objects, the hidden letter, and the one view that reveals it.</summary>
-    public class IsoRoom
+    /// <summary>One letter hidden in a room, and the one view that reveals it.</summary>
+    public class IsoHiddenLetter
     {
-        public Transform Root;
         public char Letter;
         public float TargetYaw;
         public float TargetPitch;
-        public Vector3 LetterCenter;   // world point the letter is centred on, seen from the target view
-        public float LetterHeight;     // world height of the letter's unit box
+        public Rect Outline;           // the letter's outline on its view plane, world units around the room's LetterCenter
+        public readonly List<GameObject> Pieces = new List<GameObject>();   // pieces and joints that form the letter
+    }
+
+    /// <summary>One generated room: its objects and the letter(s) hidden in it.</summary>
+    public class IsoRoom
+    {
+        public Transform Root;
+        public Vector3 LetterCenter;   // world point every letter is centred on, seen from its target view
+        public float LetterHeight;     // world height of a letter's unit box
         public Color Background;
-        public readonly List<GameObject> LetterPieces = new List<GameObject>();   // pieces and joints that form the letter
+        /// <summary>One letter, or two for a digraph room (in reading order).</summary>
+        public readonly List<IsoHiddenLetter> Hidden = new List<IsoHiddenLetter>();
+        public readonly List<GameObject> Platform = new List<GameObject>();
+        public readonly List<GameObject> Props = new List<GameObject>();
+
+        public bool IsDigraph => Hidden.Count > 1;
+        /// <summary>The letters in reading order, e.g. "B" or "SH".</summary>
+        public string Letters
+        {
+            get
+            {
+                var chars = new char[Hidden.Count];
+                for (int i = 0; i < chars.Length; i++) chars[i] = Hidden[i].Letter;
+                return new string(chars);
+            }
+        }
+        // First letter's view, for callers that only care about one (the menu backdrop).
+        public char Letter => Hidden[0].Letter;
+        public float TargetYaw => Hidden[0].TargetYaw;
+        public float TargetPitch => Hidden[0].TargetPitch;
     }
 
     /// <summary>Per-room difficulty knobs, picked by the game from how many rooms are cleared.</summary>
     public struct IsoRoomRecipe
     {
-        public char Letter;
-        public float TargetYaw;
-        public float TargetPitch;
+        /// <summary>One letter, or two for a digraph ("SH"); each gets its own view.</summary>
+        public string Letters;
+        public float[] TargetYaws;
+        public float[] TargetPitches;
         public int PropCount;
+
+        public static IsoRoomRecipe Single(char letter, float yaw, float pitch, int props) => new IsoRoomRecipe
+        {
+            Letters = letter.ToString(),
+            TargetYaws = new[] { yaw },
+            TargetPitches = new[] { pitch },
+            PropCount = props,
+        };
     }
 
     /// <summary>
@@ -95,50 +130,97 @@ namespace OtherwiseLabs.IsoPuzzle
             return sun;
         }
 
+        struct View
+        {
+            public Vector3 Right, Up, Forward;
+            public Rect Outline;
+            public View(float yaw, float pitch, Rect outline)
+            {
+                Quaternion q = Quaternion.Euler(pitch, yaw, 0f);
+                Right = q * Vector3.right; Up = q * Vector3.up; Forward = q * Vector3.forward;
+                Outline = outline;
+            }
+            /// <summary>True when a world point, seen from this view, lands within the letter outline (+ reach).</summary>
+            public bool Covers(Vector3 point, Vector3 center, float reach)
+            {
+                Vector3 o = point - center;
+                float x = Vector3.Dot(o, Right), y = Vector3.Dot(o, Up);
+                return x > Outline.xMin - reach && x < Outline.xMax + reach &&
+                       y > Outline.yMin - reach && y < Outline.yMax + reach;
+            }
+        }
+
         public static IsoRoom Build(IsoRoomRecipe recipe, System.Random rng, Transform parent)
         {
             Palette palette = Palettes[rng.Next(Palettes.Length)];
-            var root = new GameObject("Iso Room " + recipe.Letter).transform;
+            string letters = recipe.Letters.ToUpperInvariant();
+            var root = new GameObject("Iso Room " + letters).transform;
             root.SetParent(parent, false);
 
             var room = new IsoRoom
             {
                 Root = root,
-                Letter = char.ToUpperInvariant(recipe.Letter),
-                TargetYaw = recipe.TargetYaw,
-                TargetPitch = recipe.TargetPitch,
                 LetterCenter = new Vector3(0f, 3.1f, 0f),
                 LetterHeight = LetterHeightWorld,
                 Background = palette.Background,
             };
 
-            BuildPlatform(root, palette, rng);
+            BuildPlatform(room, palette, rng);
 
-            Quaternion view = Quaternion.Euler(recipe.TargetPitch, recipe.TargetYaw, 0f);
-            Vector3 right = view * Vector3.right;
-            Vector3 up = view * Vector3.up;
-            Vector3 forward = view * Vector3.forward;
+            // Work out every letter's view and outline first, so each letter's
+            // pieces can keep out of the OTHER letter's outline from its view.
+            var views = new View[letters.Length];
+            for (int i = 0; i < letters.Length; i++)
+            {
+                var hidden = new IsoHiddenLetter
+                {
+                    Letter = letters[i],
+                    TargetYaw = recipe.TargetYaws[i],
+                    TargetPitch = recipe.TargetPitches[i],
+                    Outline = OutlineOf(letters[i], room.LetterHeight),
+                };
+                room.Hidden.Add(hidden);
+                views[i] = new View(hidden.TargetYaw, hidden.TargetPitch, hidden.Outline);
+            }
 
-            Rect letterRect = BuildLetter(room, root, palette, rng, right, up, forward);
-            BuildProps(recipe.PropCount, root, palette, rng, room.LetterCenter, right, up, letterRect);
+            for (int i = 0; i < letters.Length; i++)
+            {
+                var others = new List<View>();
+                for (int j = 0; j < views.Length; j++) if (j != i) others.Add(views[j]);
+                BuildLetter(room, room.Hidden[i], views[i], others, root, palette, rng);
+            }
+            BuildProps(recipe.PropCount, room, root, palette, rng, views);
 
             return room;
+        }
+
+        static Rect OutlineOf(char letter, float h)
+        {
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
+            Vector2 max = new Vector2(float.MinValue, float.MinValue);
+            foreach (Vector2[] stroke in LetterShapes.StrokesFor(letter))
+                foreach (Vector2 p in stroke) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
+            return Rect.MinMaxRect(min.x * h, min.y * h, max.x * h, max.y * h);
         }
 
         // ------------------------------------------------------------------
         // Platform
         // ------------------------------------------------------------------
 
-        static void BuildPlatform(Transform root, Palette palette, System.Random rng)
+        static void BuildPlatform(IsoRoom room, Palette palette, System.Random rng)
         {
+            Transform root = room.Root;
             float size = PlatformHalf * 2f;
             var top = IsoShapes.Cube(new Vector3(size, 0.5f, size), IsoShapes.Lit(palette.Top), root);
+            room.Platform.Add(top);
             top.transform.localPosition = new Vector3(0f, -0.25f, 0f);
 
             var middle = IsoShapes.Cube(new Vector3(size - 0.3f, 1.1f, size - 0.3f), IsoShapes.Lit(palette.Side), root);
+            room.Platform.Add(middle);
             middle.transform.localPosition = new Vector3(0f, -1.05f, 0f);
 
             var under = IsoShapes.Cube(new Vector3(size - 1.6f, 1.4f, size - 1.6f), IsoShapes.Lit(palette.Under), root);
+            room.Platform.Add(under);
             under.transform.localPosition = new Vector3(0f, -2.3f, 0f);
 
             // A few flat tiles inset into the top, for a sense of scale and
@@ -150,6 +232,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 float z = Mathf.Lerp(-PlatformHalf + 0.8f, PlatformHalf - 0.8f, (float)rng.NextDouble());
                 var t = IsoShapes.Cube(new Vector3(1f, 0.04f, 1f), tile, root);
                 t.transform.localPosition = new Vector3(Mathf.Round(x), 0.02f, Mathf.Round(z));
+                room.Platform.Add(t);
             }
         }
 
@@ -157,30 +240,20 @@ namespace OtherwiseLabs.IsoPuzzle
         // The hidden letter
         // ------------------------------------------------------------------
 
-        /// <returns>The letter's outline on the view plane, in world units around LetterCenter.</returns>
-        static Rect BuildLetter(IsoRoom room, Transform root, Palette palette, System.Random rng,
-                                Vector3 right, Vector3 up, Vector3 forward)
+        static void BuildLetter(IsoRoom room, IsoHiddenLetter hidden, View view, List<View> others,
+                                Transform root, Palette palette, System.Random rng)
         {
             float h = room.LetterHeight;
-            Vector2[][] strokes = LetterShapes.StrokesFor(room.Letter);
+            Vector3 right = view.Right, up = view.Up, forward = view.Forward;
             Material[] letterMaterials =
             {
                 IsoShapes.Lit(palette.Props[rng.Next(palette.Props.Length)]),
                 IsoShapes.Lit(palette.Props[rng.Next(palette.Props.Length)]),
             };
-
-            Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
-            Vector2 max = new Vector2(float.MinValue, float.MinValue);
             int pieceIndex = 0;
 
-            foreach (Vector2[] stroke in strokes)
+            foreach (Vector2[] stroke in LetterShapes.StrokesFor(hidden.Letter))
             {
-                for (int i = 0; i < stroke.Length; i++)
-                {
-                    min = Vector2.Min(min, stroke[i]);
-                    max = Vector2.Max(max, stroke[i]);
-                }
-
                 for (int i = 0; i < stroke.Length - 1; i++)
                 {
                     Vector2 a = stroke[i] * h, b = stroke[i + 1] * h;
@@ -195,15 +268,15 @@ namespace OtherwiseLabs.IsoPuzzle
                         Vector2 from = Vector2.Lerp(a, b, p / (float)count);
                         Vector2 to = Vector2.Lerp(a, b, (p + 1) / (float)count);
                         Vector3 onPlane = room.LetterCenter + right * ((from.x + to.x) * 0.5f) + up * ((from.y + to.y) * 0.5f);
-                        Vector3 center = PushAlongView(onPlane, forward, rng, 0.35f);
+                        Vector3 center = PushAlongView(onPlane, forward, rng, 0.35f, room.LetterCenter, others);
 
                         var kind = (IsoShapes.BarKind)rng.Next(3);
                         // A little overlap so neighbouring pieces read as one stroke.
                         float length = segment / count + StrokeThickness * 0.55f;
                         var go = IsoShapes.Bar(kind, center, along, forward, length, StrokeThickness,
                                                letterMaterials[pieceIndex++ % 2], root);
-                        go.name = $"Letter {room.Letter} piece";
-                        room.LetterPieces.Add(go);
+                        go.name = $"Letter {hidden.Letter} piece";
+                        hidden.Pieces.Add(go);
                     }
                 }
 
@@ -216,21 +289,22 @@ namespace OtherwiseLabs.IsoPuzzle
                     if (Vector2.Dot(inDir, outDir) > 0.85f) continue;
                     Vector3 onPlane = room.LetterCenter + right * (stroke[i].x * h) + up * (stroke[i].y * h);
                     var joint = IsoShapes.Ball(StrokeThickness * 0.62f, letterMaterials[pieceIndex++ % 2], root);
-                    joint.transform.position = PushAlongView(onPlane, forward, rng, 0.35f);
-                    joint.name = $"Letter {room.Letter} joint";
-                    room.LetterPieces.Add(joint);
+                    joint.transform.position = PushAlongView(onPlane, forward, rng, 0.35f, room.LetterCenter, others);
+                    joint.name = $"Letter {hidden.Letter} joint";
+                    hidden.Pieces.Add(joint);
                 }
             }
-
-            return Rect.MinMaxRect(min.x * h, min.y * h, max.x * h, max.y * h);
         }
 
         /// <summary>
         /// Slides a point a random distance along the view direction, staying
         /// inside the room volume (shrunk by <paramref name="margin"/>). The
         /// point's position on screen from the target view does not change.
+        /// In a digraph room it also tries to keep the piece out of the other
+        /// letter's outline as seen from that letter's view.
         /// </summary>
-        static Vector3 PushAlongView(Vector3 point, Vector3 forward, System.Random rng, float margin)
+        static Vector3 PushAlongView(Vector3 point, Vector3 forward, System.Random rng, float margin,
+                                     Vector3 letterCenter, List<View> avoid)
         {
             Vector3 lo = new Vector3(-VolumeHalf + margin, VolumeBottom + margin, -VolumeHalf + margin);
             Vector3 hi = new Vector3(VolumeHalf - margin, VolumeTop - margin, VolumeHalf - margin);
@@ -248,16 +322,25 @@ namespace OtherwiseLabs.IsoPuzzle
                 tMax = Mathf.Min(tMax, Mathf.Max(t1, t2));
             }
             if (tMin > tMax) return point;
-            float t = Mathf.Lerp(tMin, tMax, (float)rng.NextDouble());
-            return point + forward * t;
+
+            Vector3 candidate = point;
+            for (int attempt = 0; attempt < 14; attempt++)
+            {
+                float t = Mathf.Lerp(tMin, tMax, (float)rng.NextDouble());
+                candidate = point + forward * t;
+                bool clear = true;
+                foreach (View other in avoid)
+                    if (other.Covers(candidate, letterCenter, 0.25f)) { clear = false; break; }
+                if (clear) return candidate;
+            }
+            return candidate; // rare: no clear depth found; a little overlap is still readable
         }
 
         // ------------------------------------------------------------------
         // Decoy props
         // ------------------------------------------------------------------
 
-        static void BuildProps(int count, Transform root, Palette palette, System.Random rng,
-                               Vector3 letterCenter, Vector3 right, Vector3 up, Rect letterRect)
+        static void BuildProps(int count, IsoRoom room, Transform root, Palette palette, System.Random rng, View[] views)
         {
             int placed = 0;
             for (int attempt = 0; attempt < count * 12 && placed < count; attempt++)
@@ -271,13 +354,12 @@ namespace OtherwiseLabs.IsoPuzzle
                 float y = grounded ? halfHeight : Mathf.Lerp(VolumeBottom + radius, VolumeTop - radius, (float)rng.NextDouble());
                 Vector3 position = new Vector3(x, y, z);
 
-                // Seen from the target view, the prop must stay clear of the
-                // letter's outline, or it could hide or garble the answer.
-                Vector3 offset = position - letterCenter;
-                Vector2 onScreen = new Vector2(Vector3.Dot(offset, right), Vector3.Dot(offset, up));
-                float reach = radius + 0.45f;
-                if (onScreen.x > letterRect.xMin - reach && onScreen.x < letterRect.xMax + reach &&
-                    onScreen.y > letterRect.yMin - reach && onScreen.y < letterRect.yMax + reach)
+                // Seen from each letter's view, the prop must stay clear of
+                // that letter's outline, or it could hide or garble the answer.
+                bool blocks = false;
+                foreach (View view in views)
+                    if (view.Covers(position, room.LetterCenter, radius + 0.45f)) { blocks = true; break; }
+                if (blocks)
                 {
                     prop.SetActive(false);
                     Object.Destroy(prop);
@@ -285,6 +367,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 }
 
                 prop.transform.localPosition = position;
+                room.Props.Add(prop);
                 placed++;
             }
         }
