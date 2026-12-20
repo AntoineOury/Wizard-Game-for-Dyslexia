@@ -53,8 +53,9 @@ turning slowly behind the menu:
 3. **Find the letter.** There is no on-screen frame or meter; the shapes
    themselves are the clue.
 4. **Lock in.** Let go (or release the key) close enough to the letter's
-   view, or let a flick coast through the spot, and the room clicks onto the
-   exact view. The letter's task starts straight away. There is no button
+   view and leave it there for a moment (`lockInDelay`, 0.4 s, so the
+   player has time to spot the letter themselves), and the room clicks onto
+   the exact view. Touching the room again during that moment cancels it. The letter's task starts straight away. There is no button
    and no way back out (no "Turn again"), and a near miss costs nothing.
 5. **The letter's task** depends on the room (below). A finished letter
    **cleans itself up**: piece by piece its shapes lift, spin and shrink out

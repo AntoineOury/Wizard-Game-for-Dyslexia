@@ -48,6 +48,8 @@ namespace OtherwiseLabs.IsoPuzzle
         public float minTolerance = 4f;
         [Tooltip("Letting go within this many times the tolerance locks the view onto the letter.")]
         public float lockInFactor = 1.6f;
+        [Tooltip("Seconds the view must rest, let go, on a letter before it snaps. Gives the player a moment to notice the letter themselves.")]
+        public float lockInDelay = 0.4f;
         [Tooltip("Rooms before letters can also hide above or below (tipping the view up/down).")]
         public int flatRooms = 3;
 
@@ -102,6 +104,7 @@ namespace OtherwiseLabs.IsoPuzzle
         int _roomsCleared;
         int _failedTraces;
         bool _lockArmed;
+        float _restingOnLetterFor;     // seconds the view has rested, let go, on a letter
         readonly Queue<char> _recentLetters = new Queue<char>();
 
         // Tracing.
@@ -488,8 +491,14 @@ namespace OtherwiseLabs.IsoPuzzle
             }
             // Light lock-in: once the player lets go close enough, the room
             // clicks onto the exact view and the letter's task starts by itself.
+            // A short dwell first, so the player has a moment to see the
+            // letter form before the game snaps it into place.
             if (!_orbit.IsHeld && !_orbit.IsEasing && error <= LockRadius)
-                LockIn();
+            {
+                _restingOnLetterFor += Time.deltaTime;
+                if (_restingOnLetterFor >= lockInDelay) { _restingOnLetterFor = 0f; LockIn(); }
+            }
+            else _restingOnLetterFor = 0f;
         }
 
         // ------------------------------------------------------------------
