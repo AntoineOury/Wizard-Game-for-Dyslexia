@@ -30,6 +30,7 @@ namespace OtherwiseLabs.IsoPuzzle
             Glug,         // a heart comes back
             Listen,       // the microphone starts listening
             GameOver,
+            Boss,         // a boss appears
         }
 
         const int Rate = 22050;
@@ -162,6 +163,16 @@ namespace OtherwiseLabs.IsoPuzzle
                     return Notes("Listen", 0.07f, 0.25f, 0.25f, 880f, 1174.7f);             // A5, D6
                 case Sound.GameOver:
                     return Notes("GameOver", 0.22f, 1.0f, 0.3f, 659.3f, 523.3f, 440f, 349.2f);  // E C A F
+                case Sound.Boss:
+                    return Build("Boss", 1.1f, (t, d) =>
+                    {
+                        // Two low, growly notes (D3 then A2) with a little wobble.
+                        float f = t < 0.35f ? 146.8f : 110f;
+                        float local = t < 0.35f ? t : t - 0.35f;
+                        float wobble = 1f + 0.015f * Mathf.Sin(2f * Mathf.PI * 6f * t);
+                        float tone = Triangle(f * wobble, t) * 0.7f + Sine(f * 0.5f, t) * 0.5f;
+                        return tone * Decay(local, t < 0.35f ? 0.2f : 0.35f) * Attack(local, 0.02f) * 0.45f;
+                    });
                 default:
                     return Build("Silence", 0.05f, (t, d) => 0f);
             }

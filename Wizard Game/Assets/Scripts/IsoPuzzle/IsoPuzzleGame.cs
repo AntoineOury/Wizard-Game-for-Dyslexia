@@ -32,10 +32,10 @@ namespace OtherwiseLabs.IsoPuzzle
     /// Everything (camera, light, UI, rooms) is created at run time, so the
     /// scene only needs one GameObject with this component.
     /// </summary>
-    public class IsoPuzzleGame : MonoBehaviour
+    public partial class IsoPuzzleGame : MonoBehaviour
     {
         enum State { Starting, Exploring, LockingIn, Tracing, Speaking, Busy, Loot, Transition, GameOver }
-        enum RoomKind { Trace, Say, Digraph }
+        enum RoomKind { Trace, Say, Digraph, WordBoss, MirrorBoss }
 
         [Header("Run")]
         [Tooltip("Fixed seed for repeatable new runs while testing; 0 = a new run every time.")]
@@ -71,6 +71,12 @@ namespace OtherwiseLabs.IsoPuzzle
         [Range(0f, 1f)] public float digraphChanceMax = 0.6f;
         [Tooltip("Rooms after digraphStartRoom to ramp from the start chance to the max chance.")]
         public int digraphRampRooms = 10;
+
+        [Header("Boss rooms")]
+        [Tooltip("Every Nth room is a boss room (5 = rooms 5, 10, 15...). Bosses take turns: Word Builder, then Mirror Trickster. 0 = no bosses.")]
+        public int bossEvery = 5;
+        [Tooltip("Rounds (health pips) in a Mirror Trickster fight.")]
+        public int mirrorRounds = 3;
 
         [Header("Mistakes")]
         public bool failedTraceCostsHeart = true;
@@ -187,6 +193,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _resumeLetters = null;
             _lastLootRoom = -10;
             _lastRoomWasDigraph = false;
+            _bossRound = 0;
+            _hud.HideBoss();
             _runSeed = seed != 0 ? seed : new System.Random().Next(1, int.MaxValue);
             _hud.SetHearts(_hearts);
             _hud.SetScore(0);
@@ -200,6 +208,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hearts = Mathf.Clamp(saved.hearts, 1, IsoHud.MaxHearts);
             _lastLootRoom = saved.lastLootRoom;
             _lastRoomWasDigraph = saved.lastRoomWasDigraph;
+            _bossRound = 0;
             _recentLetters.Clear();
             foreach (char c in saved.recentLetters ?? "") _recentLetters.Enqueue(c);
             _resumeLetters = string.IsNullOrEmpty(saved.currentLetter) ? null : saved.currentLetter;
@@ -346,6 +355,7 @@ namespace OtherwiseLabs.IsoPuzzle
                 if (arriving[i] != null) arriving[i].transform.localScale = targetScales[i];
             _orbit.Camera.backgroundColor = _room.Background;
 
+            RefreshBossHud();
             BeginExploring();
         }
 
@@ -363,6 +373,11 @@ namespace OtherwiseLabs.IsoPuzzle
             // Views are always drawn the same way, whatever the room turns out to hold.
             bool flat = _roomsCleared < flatRooms;
             _orbit.PitchLocked = flat;
+            if (IsBossRoom(_roomsCleared + 1))
+            {
+                _resumeLetters = null;   // a resumed boss starts over from its first round
+                return BuildBossRoom(roomSeed, flat);
+            }
             float yaw1 = (float)_rng.NextDouble() * 360f;
             float pitch1 = flat ? IsoOrbitCamera.DefaultPitch : Mathf.Lerp(22f, 58f, (float)_rng.NextDouble());
             float yaw2 = yaw1 + Mathf.Lerp(110f, 250f, (float)_rng.NextDouble());
@@ -434,7 +449,9 @@ namespace OtherwiseLabs.IsoPuzzle
             _orbit.InputEnabled = true;
             _hud.SetAltButton(null);
             _hud.SetSubHint("");
-            if (_kind == RoomKind.Digraph)
+            if (IsBoss)
+                _hud.SetHint(BossExploreHint());
+            else if (_kind == RoomKind.Digraph)
                 _hud.SetHint(LettersLeft() == _room.Hidden.Count ? "Two letters hide in this room! Find them." : "Now find the other letter!");
             else if (_roomsCleared == 0)
                 _hud.SetHint("Drag to turn the room. Find the letter hiding in the shapes!");
@@ -523,6 +540,11 @@ namespace OtherwiseLabs.IsoPuzzle
                 case RoomKind.Say:
                     BeginSpeakingLetter("Say the letter out loud!", "Trace instead", () => LetterDone());
                     break;
+                case RoomKind.MirrorBoss:
+                    if (Current.Mirrored) StartCoroutine(DecoyCaught());
+                    else BeginTracing(() => LetterDone());
+                    break;
+                case RoomKind.WordBoss:
                 case RoomKind.Digraph:
                     // Trace it, then (where speech exists) say it.
                     BeginTracing(() =>
@@ -550,9 +572,14 @@ namespace OtherwiseLabs.IsoPuzzle
         IEnumerator LetterDoneRoutine()
         {
             IsoHiddenLetter done = Current;
-            _hud.SetHint(_kind == RoomKind.Digraph ? $"Yes! {done.Letter}!" : $"Yes! That's the letter {done.Letter}!");
+            _hud.SetHint(_kind == RoomKind.MirrorBoss ? $"Yes! That {done.Letter} faces the right way!"
+                         : _kind == RoomKind.Digraph || _kind == RoomKind.WordBoss ? $"Yes! {done.Letter}!"
+                         : $"Yes! That's the letter {done.Letter}!");
             _letterDone[_letterIndex] = true;
+            if (IsBoss) BossLetterDone();
             yield return CleanUpLetter(done);
+
+            if (_kind == RoomKind.MirrorBoss) { MirrorRoundWon(); yield break; }
 
             if (LettersLeft() > 0)
             {
@@ -563,6 +590,7 @@ namespace OtherwiseLabs.IsoPuzzle
             }
 
             if (_kind == RoomKind.Digraph) BeginDigraphSound();
+            else if (_kind == RoomKind.WordBoss) BeginWordSay();
             else StartCoroutine(RoomCleared());
         }
 
@@ -823,7 +851,9 @@ namespace OtherwiseLabs.IsoPuzzle
         void OnHeardOther(string heard)
         {
             if (_paused || _state != State.Speaking) return;
-            if (_speakTarget != null && _speakTarget.Length > 1 && IsoDigraphs.TryGet(_speakTarget, out IsoDigraphs.Digraph d))
+            if (_kind == RoomKind.WordBoss && _speakTarget != null && _speakTarget.Length > 1)
+                _hud.SetHint(WordRetryHint());
+            else if (_speakTarget != null && _speakTarget.Length > 1 && IsoDigraphs.TryGet(_speakTarget, out IsoDigraphs.Digraph d))
                 _hud.SetHint($"Not quite. {_speakTarget[0]} and {_speakTarget[1]} say \"{d.Sound}\", like in \"{d.Example}\". Try again!");
         }
 
@@ -839,7 +869,12 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.SetSubHint("");
             _onSpoken = null;
 
-            if (_speakTarget != null && _speakTarget.Length > 1)
+            if (_kind == RoomKind.WordBoss && _speakTarget != null && _speakTarget.Length > 1)
+            {
+                _state = State.Busy;
+                StartCoroutine(TeachThenClear(WordLesson()));
+            }
+            else if (_speakTarget != null && _speakTarget.Length > 1)
             {
                 // Skipping the digraph sound: show it, then move on.
                 IsoDigraphs.TryGet(_speakTarget, out IsoDigraphs.Digraph d);
@@ -865,6 +900,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _state = State.Busy;
             _roomsCleared++;
             _lastRoomWasDigraph = _kind == RoomKind.Digraph;
+            bool wasBoss = IsBoss;
+            _bossRound = 0;
             _hud.SetScore(_roomsCleared);
             IsoSfx.Play(IsoSfx.Sound.RoomCleared);
             _hud.SetAltButton(null);
@@ -879,7 +916,9 @@ namespace OtherwiseLabs.IsoPuzzle
             int missing = IsoHud.MaxHearts - _hearts;
             float chance = missing <= 0 ? 0f : (missing == 1 ? potionChanceOneHeartDown : potionChanceTwoHeartsDown);
             bool cooledDown = _roomsCleared - _lastLootRoom >= 2;
-            if (cooledDown && _rng.NextDouble() < chance)
+            if (wasBoss) _hud.HideBoss();
+            // A beaten boss always drops a potion when the player is hurt.
+            if (missing > 0 && (wasBoss || (cooledDown && _rng.NextDouble() < chance)))
             {
                 _lastLootRoom = _roomsCleared;
                 SaveRun(false);
@@ -984,6 +1023,7 @@ namespace OtherwiseLabs.IsoPuzzle
             _hud.SetAltButton(null);
             _hud.SetSubHint("");
             _hud.SetPauseAvailable(false);
+            _hud.HideBoss();
             IsoSave.ClearRun();
             int best = Mathf.Max(_roomsCleared, IsoSave.Best);
             IsoSave.Best = best;

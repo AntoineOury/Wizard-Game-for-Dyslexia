@@ -129,6 +129,36 @@ turning slowly behind the menu:
    (stored in PlayerPrefs under `IsoPuzzle.BestRooms`). Press **Play again**
    or **Main menu**.
 
+## Boss rooms
+
+Every `bossEvery` rooms (5: rooms 5, 10, 15...) the room is a boss. A
+banner at the top names it and shows its health pips. Bosses use only moves
+the player already knows (turn, trace, say), and they take turns. Code:
+`IsoPuzzleBoss.cs` (a partial of `IsoPuzzleGame`).
+
+- **The Word Builder** (rooms 5, 15, 25...), after Elkonin sound boxes and
+  Orton-Gillingham blending. A short CVC word (cat, sun, map...) hides one
+  letter per third of the turn, shuffled so turning one way doesn't spell
+  it. An empty box for each letter shows under the banner. Find the letters
+  in any order, trace each one and say it; its box fills and the boss loses
+  a pip (letters + 1 pips). **Final hit:** "Blend the sounds and say the
+  word: C-A-T". Skip (no penalty) or no speech: the game blends it
+  ("C-A-T makes "cat"!") and the boss is beaten.
+- **The Mirror Trickster** (rooms 10, 20...), for letter reversals. Each
+  round hides one letter twice: the right way round, and a mirrored copy
+  about half a turn away. The hint names the letter ("Find the E that faces
+  the right way!"). Locking onto the backwards copy costs a heart and
+  crumbles it; tracing the real one wins the round. `mirrorRounds` (3)
+  rounds, and the room refurnishes itself between rounds. Letters used:
+  B C D E F G J K L N P Q R S Z (symmetric letters are left out).
+
+A beaten boss counts as one room cleared, plays the room fanfare, and
+always drops a potion if the player is hurt (ignoring the usual cooldown).
+Continue mid-boss restarts that boss from its first round.
+
+**Testing:** set **Boss Every** to 1 on the game object: room 1 is then a
+Word Builder and room 2 a Mirror Trickster.
+
 ## How the hidden letter works
 
 The camera is **orthographic**, so sliding an object straight toward or away
@@ -180,7 +210,8 @@ Every solid is generated at run time with ProBuilder's `ShapeGenerator`
 | Script | Job |
 |---|---|
 | `IsoMainMenu` | Main menu scene: New Game, Continue, Settings (volume), Quit |
-| `IsoPuzzleGame` | Run flow: room kinds (trace / say / digraph), lock-in, tracing, speaking, letter clean-up, in-place room change, potion loot, pause, autosave, game over |
+| `IsoPuzzleBoss` | Boss rooms: Word Builder and Mirror Trickster |
+| `IsoPuzzleGame` | Run flow: room kinds (trace / say / digraph / boss), lock-in, tracing, speaking, letter clean-up, in-place room change, potion loot, pause, autosave, game over |
 | `IsoSpeech` | Listens for phrases mapped to letters or digraph sounds (browser Web Speech / Windows) |
 | `IsoDigraphs` | The digraph table: letters, sound, example word, accepted spoken forms |
 | `IsoSave` | PlayerPrefs storage: the unfinished run, best score, volume; `IsoProgress` (letters traced/said, across runs); `IsoLaunch` passes New/Continue between scenes |
@@ -212,6 +243,7 @@ all of them.
 | Potion lands / is picked up / heart back | glass clink / rising sparkle / three glugs |
 | Microphone starts listening | small two-note blip |
 | Game over | slow falling notes |
+| A boss appears | two low, growly notes |
 
 ## WebGL builds (Unity Play)
 

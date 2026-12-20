@@ -43,6 +43,15 @@ namespace OtherwiseLabs.IsoPuzzle
         RectTransform _heartRow;
         Text _altLabel;
 
+        // Boss panel (top centre): name, health pips, and the word boxes.
+        RectTransform _bossPanel, _pipRow, _boxRow;
+        Text _bossTitle;
+        readonly System.Collections.Generic.List<Image> _pips = new System.Collections.Generic.List<Image>();
+        readonly System.Collections.Generic.List<Text> _boxes = new System.Collections.Generic.List<Text>();
+        float _bossPunch;
+        static readonly Color PipFull = new Color(0.55f, 0.3f, 0.85f);
+        static readonly Color PipEmpty = new Color(0.25f, 0.22f, 0.28f, 0.25f);
+
         public bool IsPauseOpen => _pauseCard.activeSelf;
 
         public static IsoHud Create(Transform parent)
@@ -138,6 +147,8 @@ namespace OtherwiseLabs.IsoPuzzle
             _flash = flash.GetComponent<Image>();
             _flash.raycastTarget = false;
 
+            BuildBossPanel();
+
             // Pause pop-up.
             _pauseCard = IsoUI.Card(transform, "Pause", new Vector2(720f, 600f), out RectTransform pauseBody);
             IsoUI.Label(pauseBody, "Heading", "Paused", 64, TextAnchor.UpperCenter, IsoUI.Ink, new Vector2(0f, -45f), new Vector2(600f, 90f));
@@ -157,6 +168,99 @@ namespace OtherwiseLabs.IsoPuzzle
             _gameOverCard.SetActive(false);
         }
 
+        void BuildBossPanel()
+        {
+            _bossPanel = new GameObject("Boss").AddComponent<RectTransform>();
+            _bossPanel.SetParent(transform, false);
+            _bossPanel.anchorMin = _bossPanel.anchorMax = _bossPanel.pivot = new Vector2(0.5f, 1f);
+            _bossPanel.anchoredPosition = new Vector2(0f, -28f);
+            _bossPanel.sizeDelta = new Vector2(700f, 250f);
+
+            _bossTitle = IsoUI.Label(_bossPanel, "Title", "", 40, TextAnchor.UpperCenter, IsoUI.Ink, new Vector2(0f, 0f), new Vector2(700f, 56f));
+            _bossTitle.fontStyle = FontStyle.Bold;
+
+            _pipRow = new GameObject("Pips").AddComponent<RectTransform>();
+            _pipRow.SetParent(_bossPanel, false);
+            _pipRow.anchorMin = _pipRow.anchorMax = _pipRow.pivot = new Vector2(0.5f, 1f);
+            _pipRow.anchoredPosition = new Vector2(0f, -60f);
+            _pipRow.sizeDelta = new Vector2(400f, 34f);
+
+            _boxRow = new GameObject("Word Boxes").AddComponent<RectTransform>();
+            _boxRow.SetParent(_bossPanel, false);
+            _boxRow.anchorMin = _boxRow.anchorMax = _boxRow.pivot = new Vector2(0.5f, 1f);
+            _boxRow.anchoredPosition = new Vector2(0f, -110f);
+            _boxRow.sizeDelta = new Vector2(500f, 100f);
+
+            _bossPanel.gameObject.SetActive(false);
+        }
+
+        /// <summary>Show the boss banner with a full health bar of <paramref name="pips"/>.</summary>
+        public void ShowBoss(string title, int pips)
+        {
+            _bossPanel.gameObject.SetActive(true);
+            _bossTitle.text = title;
+            while (_pips.Count < pips)
+            {
+                var img = new GameObject("Pip").AddComponent<Image>();
+                img.transform.SetParent(_pipRow, false);
+                img.sprite = IsoUI.Circle;
+                img.raycastTarget = false;
+                img.rectTransform.sizeDelta = new Vector2(30f, 30f);
+                _pips.Add(img);
+            }
+            for (int i = 0; i < _pips.Count; i++)
+            {
+                _pips[i].gameObject.SetActive(i < pips);
+                _pips[i].rectTransform.anchoredPosition = new Vector2((i - (pips - 1) * 0.5f) * 44f, 0f);
+                _pips[i].rectTransform.anchorMin = _pips[i].rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            }
+            SetBossPips(pips);
+            SetWordBoxes(null);
+        }
+
+        /// <summary>How many health pips the boss has left (the rest show empty).</summary>
+        public void SetBossPips(int left)
+        {
+            int shown = 0;
+            foreach (Image pip in _pips)
+            {
+                if (!pip.gameObject.activeSelf) continue;
+                pip.color = shown < left ? PipFull : PipEmpty;
+                shown++;
+            }
+            _bossPunch = 0.35f;
+        }
+
+        public void HideBoss() => _bossPanel.gameObject.SetActive(false);
+
+        /// <summary>
+        /// Sound boxes under the boss: one box per letter of <paramref name="word"/>,
+        /// showing the letter once <paramref name="filled"/> says it was found. Null hides them.
+        /// </summary>
+        public void SetWordBoxes(string word, bool[] filled = null)
+        {
+            int count = word?.Length ?? 0;
+            while (_boxes.Count < count)
+            {
+                RectTransform box = IsoUI.Panel(_boxRow, "Box", new Color(1f, 1f, 1f, 0.85f));
+                box.anchorMin = box.anchorMax = box.pivot = new Vector2(0.5f, 0.5f);
+                box.sizeDelta = new Vector2(84f, 92f);
+                Text letter = IsoUI.Label(box, "Letter", "", 64, TextAnchor.MiddleCenter, IsoUI.Ink);
+                letter.fontStyle = FontStyle.Bold;
+                IsoUI.Stretch(letter.rectTransform);
+                _boxes.Add(letter);
+            }
+            for (int i = 0; i < _boxes.Count; i++)
+            {
+                var box = (RectTransform)_boxes[i].transform.parent;
+                box.gameObject.SetActive(i < count);
+                if (i >= count) continue;
+                box.anchoredPosition = new Vector2((i - (count - 1) * 0.5f) * 100f, 0f);
+                bool isFilled = filled != null && i < filled.Length && filled[i];
+                _boxes[i].text = isFilled ? word[i].ToString() : "";
+            }
+        }
+
         // Unscaled time: the hearts shake and colour wash must not freeze with the game.
         void Update()
         {
@@ -164,6 +268,11 @@ namespace OtherwiseLabs.IsoPuzzle
             {
                 _flashAlpha = Mathf.Max(0f, _flashAlpha - Time.unscaledDeltaTime * 2.2f);
                 _flash.color = new Color(_flashColor.r, _flashColor.g, _flashColor.b, _flashAlpha);
+            }
+            if (_bossPunch > 0f)
+            {
+                _bossPunch = Mathf.Max(0f, _bossPunch - Time.unscaledDeltaTime);
+                _pipRow.localScale = Vector3.one * (1f + _bossPunch * 0.6f);
             }
             if (_shake > 0f)
             {

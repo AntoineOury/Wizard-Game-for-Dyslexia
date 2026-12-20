@@ -8,6 +8,8 @@ namespace OtherwiseLabs.IsoPuzzle
     public class IsoHiddenLetter
     {
         public char Letter;
+        /// <summary>Built back to front (a decoy in the Mirror Trickster boss): never the answer.</summary>
+        public bool Mirrored;
         public float TargetYaw;
         public float TargetPitch;
         public Rect Outline;           // the letter's outline on its view plane, world units around the room's LetterCenter
@@ -51,6 +53,8 @@ namespace OtherwiseLabs.IsoPuzzle
         public float[] TargetYaws;
         public float[] TargetPitches;
         public int PropCount;
+        /// <summary>Optional, one per letter: build that letter mirrored (left-right flipped).</summary>
+        public bool[] Mirrored;
 
         public static IsoRoomRecipe Single(char letter, float yaw, float pitch, int props) => new IsoRoomRecipe
         {
@@ -172,12 +176,14 @@ namespace OtherwiseLabs.IsoPuzzle
             var views = new View[letters.Length];
             for (int i = 0; i < letters.Length; i++)
             {
+                bool mirrored = recipe.Mirrored != null && i < recipe.Mirrored.Length && recipe.Mirrored[i];
                 var hidden = new IsoHiddenLetter
                 {
                     Letter = letters[i],
+                    Mirrored = mirrored,
                     TargetYaw = recipe.TargetYaws[i],
                     TargetPitch = recipe.TargetPitches[i],
-                    Outline = OutlineOf(letters[i], room.LetterHeight),
+                    Outline = OutlineOf(letters[i], room.LetterHeight, mirrored),
                 };
                 room.Hidden.Add(hidden);
                 views[i] = new View(hidden.TargetYaw, hidden.TargetPitch, hidden.Outline);
@@ -194,11 +200,23 @@ namespace OtherwiseLabs.IsoPuzzle
             return room;
         }
 
-        static Rect OutlineOf(char letter, float h)
+        /// <summary>The letter's strokes, flipped left-right when mirrored.</summary>
+        static IEnumerable<Vector2[]> Strokes(char letter, bool mirrored)
+        {
+            foreach (Vector2[] stroke in LetterShapes.StrokesFor(letter))
+            {
+                if (!mirrored) { yield return stroke; continue; }
+                var flipped = new Vector2[stroke.Length];
+                for (int i = 0; i < stroke.Length; i++) flipped[i] = new Vector2(-stroke[i].x, stroke[i].y);
+                yield return flipped;
+            }
+        }
+
+        static Rect OutlineOf(char letter, float h, bool mirrored = false)
         {
             Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
             Vector2 max = new Vector2(float.MinValue, float.MinValue);
-            foreach (Vector2[] stroke in LetterShapes.StrokesFor(letter))
+            foreach (Vector2[] stroke in Strokes(letter, mirrored))
                 foreach (Vector2 p in stroke) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
             return Rect.MinMaxRect(min.x * h, min.y * h, max.x * h, max.y * h);
         }
@@ -252,7 +270,7 @@ namespace OtherwiseLabs.IsoPuzzle
             };
             int pieceIndex = 0;
 
-            foreach (Vector2[] stroke in LetterShapes.StrokesFor(hidden.Letter))
+            foreach (Vector2[] stroke in Strokes(hidden.Letter, hidden.Mirrored))
             {
                 for (int i = 0; i < stroke.Length - 1; i++)
                 {
